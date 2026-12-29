@@ -1,16 +1,16 @@
 # All-in-One Dockerfile for PaaS one-click deployment (Zeabur / Render / Railway)
 # Bundles React Admin UI + Go migration-server (Admin API + SDK API + Diff + Remote MCP) into one ~25MB image.
 
-FROM node:20-alpine AS ui-builder
+FROM node:22-alpine AS ui-builder
 WORKDIR /ui
-RUN corepack enable && corepack prepare pnpm@latest --activate
-COPY migration-admin-ui/package.json migration-admin-ui/pnpm-lock.yaml migration-admin-ui/pnpm-workspace.yaml ./
-RUN pnpm install --frozen-lockfile
+COPY migration-admin-ui/package.json ./
+RUN npm install --no-audit --no-fund
 COPY migration-admin-ui/ ./
-RUN pnpm run build
+RUN npm run build
 
 FROM golang:1.23-alpine AS server-builder
 WORKDIR /server
+ENV GOTOOLCHAIN=local
 COPY migration-server/go.mod migration-server/go.sum ./
 RUN go mod download
 COPY migration-server/ ./
