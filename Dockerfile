@@ -10,9 +10,10 @@ RUN npm run build
 
 FROM golang:1.23-alpine AS server-builder
 WORKDIR /server
-ENV GOTOOLCHAIN=local
+ENV GOTOOLCHAIN=local \
+    GODEBUG=http2client=0
 COPY migration-server/go.mod migration-server/go.sum ./
-RUN go mod download
+RUN for i in 1 2 3; do go mod download && break || sleep 3; done
 COPY migration-server/ ./
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /out/migration-server .
 
