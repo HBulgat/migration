@@ -1,6 +1,6 @@
 # 后端接口迁移平台（migration · Go v2）
 
-本文件是面向所有编码代理（Antigravity、Claude Code、CodeBuddy 等）与开发者的**权威架构与开发规范**，`CLAUDE.md` 与 `CODEBUDDY.md` 均为指向本文件的软链接。**以实际源码为准**，`docs/design/*` 中历史 Java v1 设计文档已归档，冲突时以本文件与源码为准。
+本文件是面向所有编码代理（Antigravity、Claude Code、CodeBuddy 等）与开发者的**权威架构与开发规范**，`CLAUDE.md` 与 `CODEBUDDY.md` 均为指向本文件的软链接，**一切以本文件与实际源码为准**。
 
 ## 核心架构事实
 
