@@ -96,13 +96,24 @@ func main() {
 		go startRecordCleaner(cleanerCtx, recStore, cfg.MySQL.RecordRetention)
 	}
 
+	mode := cfg.Server.Mode
+	serviceName := cfg.ServiceName()
+	slog.SetDefault(slog.Default().With("service", serviceName, "mode", mode))
+	metrics.ServiceInfo.WithLabelValues(serviceName, mode).Set(1)
+
 	r := gin.New()
-	r.Use(gin.Recovery())
-	r.GET("/healthz", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ok"}) })
-	r.GET("/readyz", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ready"}) })
+	r.Use(gin.Recovery(), func(c *gin.Context) {
+		c.Header("X-Service-Name", serviceName)
+		c.Next()
+	})
+	r.GET("/healthz", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"status": "ok", "service": serviceName, "mode": mode})
+	})
+	r.GET("/readyz", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"status": "ready", "service": serviceName, "mode": mode})
+	})
 	r.GET("/metrics", middleware.BearerToken(cfg.Auth.InternalToken), metrics.Handler())
 
-	mode := cfg.Server.Mode
 	if mode == "all" || mode == "admin" {
 		admin.RegisterHTTP(r, admin.Deps{
 			ConfigStore: cfgStore,
@@ -146,7 +157,7 @@ func main() {
 	}
 
 	go func() {
-		slog.Info("migration-server starting", "addr", cfg.Server.Addr, "mode", mode)
+		slog.Info("service starting", "addr", cfg.Server.Addr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			slog.Error("server listen failed", "err", err)
 			os.Exit(1)

@@ -9,11 +9,17 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+const (
+	ServiceNameAdmin = "bulgat.migration.admin"
+	ServiceNameDiff  = "bulgat.migration.diff"
+)
+
 type Config struct {
 	Server struct {
-		Addr      string `yaml:"addr"`
-		Mode      string `yaml:"mode"` // all | admin | diff
-		StaticDir string `yaml:"static_dir"`
+		Addr        string `yaml:"addr"`
+		Mode        string `yaml:"mode"` // all | admin | diff
+		ServiceName string `yaml:"service_name"`
+		StaticDir   string `yaml:"static_dir"`
 	} `yaml:"server"`
 
 	MySQL struct {
@@ -73,6 +79,7 @@ func Load(path string) (*Config, error) {
 		}
 	}
 	applyEnv(&cfg.Server.Mode, "MIGRATION_MODE")
+	applyEnv(&cfg.Server.ServiceName, "MIGRATION_SERVICE_NAME")
 	applyEnv(&cfg.Server.StaticDir, "MIGRATION_STATIC_DIR")
 	applyEnv(&cfg.MySQL.DSN, "MIGRATION_MYSQL_DSN")
 	if cfg.MySQL.DSN == "" {
@@ -135,6 +142,17 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("diff.no_diff_sample_rate must be within [0, 1]")
 	}
 	return nil
+}
+
+// ServiceName resolves the canonical service identity based on mode unless explicitly overridden.
+func (c *Config) ServiceName() string {
+	if c.Server.ServiceName != "" {
+		return c.Server.ServiceName
+	}
+	if c.Server.Mode == "diff" {
+		return ServiceNameDiff
+	}
+	return ServiceNameAdmin
 }
 
 func (c *Config) CacheTTL() time.Duration {

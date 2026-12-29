@@ -177,7 +177,7 @@ func (s *server) dispatch(ctx context.Context, req jsonRPCRequest) jsonRPCRespon
 					"resources": map[string]any{"subscribe": false, "listChanged": false},
 				},
 				"serverInfo": map[string]any{
-					"name":    "migration-server",
+					"name":    "bulgat.migration.admin",
 					"version": s.deps.Version,
 				},
 			},

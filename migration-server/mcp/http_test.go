@@ -126,7 +126,7 @@ func TestMCP_InitializeToolsAndEndToEndCRUD(t *testing.T) {
 		"jsonrpc": "2.0", "id": 1, "method": "initialize",
 		"params": map[string]any{"protocolVersion": "2025-03-26"},
 	})
-	if wInit.Code != http.StatusOK || !strings.Contains(wInit.Body.String(), `"migration-server"`) {
+	if wInit.Code != http.StatusOK || !strings.Contains(wInit.Body.String(), `"bulgat.migration.admin"`) {
 		t.Fatalf("unexpected initialize response (%d): %s", wInit.Code, wInit.Body.String())
 	}
 

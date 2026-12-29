@@ -8,6 +8,11 @@ import (
 )
 
 var (
+	ServiceInfo = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "migration_service_info",
+		Help: "Static service identity label (service name and run mode).",
+	}, []string{"service", "mode"})
+
 	DiffRequestsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "migration_diff_requests_total",
 		Help: "Total number of diff executions by migration_key.",

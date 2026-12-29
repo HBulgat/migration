@@ -61,3 +61,27 @@ func TestConfig_LoadPaaSEnvFallback(t *testing.T) {
 		t.Fatalf("expected StaticDir /app/web, got %q", cfg.Server.StaticDir)
 	}
 }
+
+func TestConfig_ServiceNameByMode(t *testing.T) {
+	cases := []struct {
+		mode     string
+		override string
+		want     string
+	}{
+		{mode: "admin", want: "bulgat.migration.admin"},
+		{mode: "diff", want: "bulgat.migration.diff"},
+		{mode: "all", want: "bulgat.migration.admin"},
+		{mode: "all", override: "bulgat.migration.custom", want: "bulgat.migration.custom"},
+	}
+	for _, tc := range cases {
+		t.Setenv("MIGRATION_MODE", tc.mode)
+		t.Setenv("MIGRATION_SERVICE_NAME", tc.override)
+		cfg, err := config.Load("")
+		if err != nil {
+			t.Fatalf("Load(%s): %v", tc.mode, err)
+		}
+		if got := cfg.ServiceName(); got != tc.want {
+			t.Fatalf("mode=%q override=%q: want service name %q, got %q", tc.mode, tc.override, tc.want, got)
+		}
+	}
+}
