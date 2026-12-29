@@ -19,6 +19,7 @@ import (
 	"github.com/HBulgat/migration-server/diff"
 	"github.com/HBulgat/migration-server/mcp"
 	"github.com/HBulgat/migration-server/metrics"
+	"github.com/HBulgat/migration-server/middleware"
 	"github.com/HBulgat/migration-server/store/configstore"
 	"github.com/HBulgat/migration-server/store/recordstore"
 	"github.com/gin-gonic/gin"
@@ -99,7 +100,7 @@ func main() {
 	r.Use(gin.Recovery())
 	r.GET("/healthz", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ok"}) })
 	r.GET("/readyz", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ready"}) })
-	r.GET("/metrics", metrics.Handler())
+	r.GET("/metrics", middleware.BearerToken(cfg.Auth.InternalToken), metrics.Handler())
 
 	mode := cfg.Server.Mode
 	if mode == "all" || mode == "admin" {

@@ -24,6 +24,25 @@ func InternalToken(expected string) gin.HandlerFunc {
 	}
 }
 
+// BearerToken validates Authorization: Bearer <expected> and returns HTTP 401 on failure (used by /metrics for Grafana Cloud).
+func BearerToken(expected string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		auth := c.GetHeader("Authorization")
+		if !strings.HasPrefix(auth, "Bearer ") {
+			c.Header("WWW-Authenticate", `Bearer realm="migration-metrics"`)
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "missing bearer token"})
+			return
+		}
+		got := strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
+		if expected == "" || subtle.ConstantTimeCompare([]byte(got), []byte(expected)) != 1 {
+			c.Header("WWW-Authenticate", `Bearer realm="migration-metrics"`)
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "invalid bearer token"})
+			return
+		}
+		c.Next()
+	}
+}
+
 // JWT validates Authorization: Bearer <token> (HS256) and returns HTTP 200 + Result JSON on failure.
 func JWT(secret string) gin.HandlerFunc {
 	key := []byte(secret)

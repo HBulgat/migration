@@ -1,0 +1,93 @@
+{
+  "title": "Migration Platform Overview",
+  "uid": "migration-platform-v2",
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Total Diff Requests",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "targets": [
+        { "expr": "sum(migration_diff_requests_total)", "legendFormat": "Total" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Total Diffs Detected",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "targets": [
+        { "expr": "sum(migration_diff_has_diff_total)", "legendFormat": "Diffs" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Overall Consistency Rate",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "decimals": 2 } },
+      "targets": [
+        { "expr": "1 - (sum(migration_diff_has_diff_total) / clamp_min(sum(migration_diff_requests_total), 1))", "legendFormat": "Consistency" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Server Memory RSS",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "bytes" } },
+      "targets": [
+        { "expr": "process_resident_memory_bytes{job=\"migration-render\"}", "legendFormat": "RSS" }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Diff Throughput (QPS) by Task",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "fieldConfig": { "defaults": { "unit": "reqps" } },
+      "targets": [
+        { "expr": "sum by (migration_key) (rate(migration_diff_requests_total[1m]))", "legendFormat": "{{migration_key}}" }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Diff Rate (%) by Task",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 } },
+      "targets": [
+        { "expr": "sum by (migration_key) (rate(migration_diff_has_diff_total[1m])) / clamp_min(sum by (migration_key) (rate(migration_diff_requests_total[1m])), 1e-9)", "legendFormat": "{{migration_key}}" }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Diff Engine Latency (P50 / P95 / P99)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        { "expr": "histogram_quantile(0.50, sum by (le, migration_key) (rate(migration_diff_duration_seconds_bucket[5m])))", "legendFormat": "P50 {{migration_key}}" },
+        { "expr": "histogram_quantile(0.95, sum by (le, migration_key) (rate(migration_diff_duration_seconds_bucket[5m])))", "legendFormat": "P95 {{migration_key}}" },
+        { "expr": "histogram_quantile(0.99, sum by (le, migration_key) (rate(migration_diff_duration_seconds_bucket[5m])))", "legendFormat": "P99 {{migration_key}}" }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Alerts (Sent / Suppressed / Dropped) & Goroutines",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
+      "targets": [
+        { "expr": "sum(rate(migration_alert_sent_total[5m]))", "legendFormat": "Alerts Sent/s" },
+        { "expr": "sum(rate(migration_alert_suppressed_total[5m]))", "legendFormat": "Suppressed/s" },
+        { "expr": "sum(rate(migration_alert_dropped_total[5m]))", "legendFormat": "Dropped/s" },
+        { "expr": "go_goroutines{job=\"migration-render\"}", "legendFormat": "Goroutines" }
+      ]
+    }
+  ]
+}
