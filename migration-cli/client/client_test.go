@@ -12,7 +12,20 @@ import (
 func TestAdminClient_LoginTaskAndStats(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/api/v1/auth/challenge":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"code": 200, "message": "success",
+				"data": map[string]any{"nonce": "nonce-123", "expires_in": 60},
+			})
 		case "/api/v1/auth/login":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if _, hasPlain := body["password"]; hasPlain {
+				t.Errorf("CLI login must not send plaintext password")
+			}
+			if body["nonce"] != "nonce-123" || body["password_hash"] == "" {
+				t.Errorf("expected nonce and password_hash, got %+v", body)
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"code": 200, "message": "success",
 				"data": map[string]any{"token": "jwt-xyz", "username": "admin", "display_name": "Admin"},

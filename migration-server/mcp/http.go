@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/HBulgat/migration-server/diff"
+	"github.com/HBulgat/migration-server/middleware"
 	"github.com/HBulgat/migration-server/store/configstore"
 	"github.com/HBulgat/migration-server/store/recordstore"
 	"github.com/gin-gonic/gin"
@@ -19,12 +20,13 @@ const defaultProtocolVersion = "2025-03-26"
 
 // Deps holds the in-process dependencies injected into the MCP HTTP server.
 type Deps struct {
-	ConfigStore   configstore.Store
-	RecordStore   recordstore.Store
-	DiffEngine    *diff.Engine
-	JWTSecret     string
-	InternalToken string
-	Version       string
+	ConfigStore    configstore.Store
+	RecordStore    recordstore.Store
+	DiffEngine     *diff.Engine
+	TokenBlacklist *middleware.TokenBlacklist
+	JWTSecret      string
+	InternalToken  string
+	Version        string
 }
 
 type toolDefinition struct {
@@ -82,7 +84,7 @@ func RegisterHTTP(r *gin.Engine, deps Deps) {
 	srv.registerAllTools()
 	srv.registerAllResources()
 
-	authMw := mcpAuthMiddleware(deps.JWTSecret, deps.InternalToken)
+	authMw := mcpAuthMiddleware(deps.JWTSecret, deps.InternalToken, deps.TokenBlacklist)
 
 	r.POST("/mcp", authMw, srv.handlePost)
 	r.GET("/mcp", authMw, func(c *gin.Context) {
@@ -90,7 +92,7 @@ func RegisterHTTP(r *gin.Engine, deps Deps) {
 	})
 }
 
-func mcpAuthMiddleware(jwtSecret, internalToken string) gin.HandlerFunc {
+func mcpAuthMiddleware(jwtSecret, internalToken string, blacklist *middleware.TokenBlacklist) gin.HandlerFunc {
 	key := []byte(jwtSecret)
 	return func(c *gin.Context) {
 		// 1. Check X-Internal-Token
@@ -105,15 +107,17 @@ func mcpAuthMiddleware(jwtSecret, internalToken string) gin.HandlerFunc {
 		auth := c.GetHeader("Authorization")
 		if strings.HasPrefix(auth, "Bearer ") {
 			raw := strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
-			parsed, err := jwt.Parse(raw, func(t *jwt.Token) (any, error) {
-				if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
-					return nil, jwt.ErrSignatureInvalid
+			if blacklist == nil || !blacklist.IsRevoked(raw) {
+				parsed, err := jwt.Parse(raw, func(t *jwt.Token) (any, error) {
+					if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
+						return nil, jwt.ErrSignatureInvalid
+					}
+					return key, nil
+				})
+				if err == nil && parsed.Valid {
+					c.Next()
+					return
 				}
-				return key, nil
-			})
-			if err == nil && parsed.Valid {
-				c.Next()
-				return
 			}
 		}
 

@@ -102,7 +102,7 @@ func main() {
 	metrics.ServiceInfo.WithLabelValues(serviceName, mode).Set(1)
 
 	r := gin.New()
-	r.Use(gin.Recovery(), func(c *gin.Context) {
+	r.Use(gin.Recovery(), middleware.SecurityHeaders(), func(c *gin.Context) {
 		c.Header("X-Service-Name", serviceName)
 		c.Next()
 	})
@@ -114,11 +114,13 @@ func main() {
 	})
 	r.GET("/metrics", middleware.BearerToken(cfg.Auth.InternalToken), metrics.Handler())
 
+	tokenBlacklist := middleware.NewTokenBlacklist()
 	if mode == "all" || mode == "admin" {
 		admin.RegisterHTTP(r, admin.Deps{
-			ConfigStore: cfgStore,
-			RecordStore: recStore,
-			DiffEngine:  engine,
+			ConfigStore:    cfgStore,
+			RecordStore:    recStore,
+			DiffEngine:     engine,
+			TokenBlacklist: tokenBlacklist,
 			Auth: admin.AuthConfig{
 				Username:      cfg.Auth.Username,
 				Password:      cfg.Auth.Password,
@@ -128,12 +130,13 @@ func main() {
 			},
 		})
 		mcp.RegisterHTTP(r, mcp.Deps{
-			ConfigStore:   cfgStore,
-			RecordStore:   recStore,
-			DiffEngine:    engine,
-			JWTSecret:     cfg.Auth.JWTSecret,
-			InternalToken: cfg.Auth.InternalToken,
-			Version:       "2.0.0",
+			ConfigStore:    cfgStore,
+			RecordStore:    recStore,
+			DiffEngine:     engine,
+			TokenBlacklist: tokenBlacklist,
+			JWTSecret:      cfg.Auth.JWTSecret,
+			InternalToken:  cfg.Auth.InternalToken,
+			Version:        "2.0.0",
 		})
 	}
 

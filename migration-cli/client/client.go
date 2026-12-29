@@ -2,6 +2,8 @@ package client
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -102,13 +104,28 @@ func (c *Client) Do(method, path string, query map[string]string, body any, out 
 
 // --- Auth ---
 
+func sha256Hex(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
 func (c *Client) Login(username, password string) (string, error) {
+	var ch struct {
+		Nonce string `json:"nonce"`
+	}
+	if err := c.Do(http.MethodGet, "/api/v1/auth/challenge", nil, nil, &ch); err != nil {
+		return "", err
+	}
+	passHash := sha256Hex(username + ":" + password)
+	proof := sha256Hex(passHash + ":" + ch.Nonce)
+
 	var data struct {
 		Token string `json:"token"`
 	}
 	err := c.Do(http.MethodPost, "/api/v1/auth/login", nil, map[string]string{
-		"username": username,
-		"password": password,
+		"username":      username,
+		"nonce":         ch.Nonce,
+		"password_hash": proof,
 	}, &data)
 	return data.Token, err
 }

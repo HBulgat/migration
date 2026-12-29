@@ -1,4 +1,5 @@
 import { createRequestClient } from './client';
+import { computeLoginProof } from '../utils/crypto';
 import type {
   AlertRule,
   AlertTemplate,
@@ -37,8 +38,12 @@ const http = createRequestClient({
 });
 
 export const authApi = {
-  login: (username: string, password: string) =>
-    http.post<LoginResponse>('/api/v1/auth/login', { username, password }),
+  challenge: () => http.get<{ nonce: string; expires_in: number }>('/api/v1/auth/challenge'),
+  login: async (username: string, password: string) => {
+    const { nonce } = await http.get<{ nonce: string; expires_in: number }>('/api/v1/auth/challenge');
+    const password_hash = await computeLoginProof(username, password, nonce);
+    return http.post<LoginResponse>('/api/v1/auth/login', { username, nonce, password_hash });
+  },
   logout: () => http.post<boolean>('/api/v1/auth/logout'),
   currentUser: () => http.get<{ username: string; display_name: string }>('/api/v1/auth/query_current_user'),
 };

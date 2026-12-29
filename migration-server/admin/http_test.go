@@ -2,6 +2,8 @@ package admin_test
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +17,46 @@ import (
 	"github.com/HBulgat/migration-server/store/recordstore"
 	"github.com/gin-gonic/gin"
 )
+
+func sha256Hex(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
+func doChallengeLogin(t *testing.T, r *gin.Engine, username, password string) (string, string, model.Result[struct {
+	Token string `json:"token"`
+}]) {
+	t.Helper()
+	cw := httptest.NewRecorder()
+	r.ServeHTTP(cw, httptest.NewRequest(http.MethodGet, "/api/v1/auth/challenge", nil))
+	var chResp model.Result[struct {
+		Nonce string `json:"nonce"`
+	}]
+	if err := json.Unmarshal(cw.Body.Bytes(), &chResp); err != nil || chResp.Code != model.CodeSuccess || chResp.Data.Nonce == "" {
+		t.Fatalf("unexpected challenge response: status=%d body=%s", cw.Code, cw.Body.String())
+	}
+	nonce := chResp.Data.Nonce
+	passHash := sha256Hex(username + ":" + password)
+	proof := sha256Hex(passHash + ":" + nonce)
+
+	body, _ := json.Marshal(map[string]string{
+		"username":      username,
+		"nonce":         nonce,
+		"password_hash": proof,
+	})
+	loginReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewReader(body))
+	loginReq.Header.Set("Content-Type", "application/json")
+	lw := httptest.NewRecorder()
+	r.ServeHTTP(lw, loginReq)
+
+	var loginResp model.Result[struct {
+		Token string `json:"token"`
+	}]
+	if err := json.Unmarshal(lw.Body.Bytes(), &loginResp); err != nil {
+		t.Fatalf("unmarshal login response failed: %v", err)
+	}
+	return nonce, proof, loginResp
+}
 
 func setupAdminRouter(t *testing.T) *gin.Engine {
 	t.Helper()
@@ -59,22 +101,35 @@ func TestAdminAPI_AuthTaskAndCELValidation(t *testing.T) {
 		t.Fatalf("expected code %d, got %d", model.CodeUnauthorized, unauth.Code)
 	}
 
-	// 2. Login returns JWT token
-	loginReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewBufferString(`{"username":"admin","password":"secret123"}`))
-	loginReq.Header.Set("Content-Type", "application/json")
-	lw := httptest.NewRecorder()
-	r.ServeHTTP(lw, loginReq)
-
-	var loginResp model.Result[struct {
-		Token string `json:"token"`
-	}]
-	if err := json.Unmarshal(lw.Body.Bytes(), &loginResp); err != nil {
-		t.Fatalf("unmarshal login response failed: %v", err)
+	// 2. Plaintext password login must be rejected
+	plainReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewBufferString(`{"username":"admin","password":"secret123"}`))
+	plainReq.Header.Set("Content-Type", "application/json")
+	pw := httptest.NewRecorder()
+	r.ServeHTTP(pw, plainReq)
+	var plainResp model.Result[any]
+	_ = json.Unmarshal(pw.Body.Bytes(), &plainResp)
+	if plainResp.Code == model.CodeSuccess {
+		t.Fatalf("expected plaintext password login to be rejected")
 	}
+
+	// 2b. Challenge-response login returns JWT token
+	nonce, proof, loginResp := doChallengeLogin(t, r, "admin", "secret123")
 	if loginResp.Code != model.CodeSuccess || loginResp.Data.Token == "" {
 		t.Fatalf("unexpected login response: %+v", loginResp)
 	}
 	bearer := "Bearer " + loginResp.Data.Token
+
+	// 2c. Replaying the same nonce must fail
+	replayBody, _ := json.Marshal(map[string]string{"username": "admin", "nonce": nonce, "password_hash": proof})
+	replayReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewReader(replayBody))
+	replayReq.Header.Set("Content-Type", "application/json")
+	rw := httptest.NewRecorder()
+	r.ServeHTTP(rw, replayReq)
+	var replayResp model.Result[any]
+	_ = json.Unmarshal(rw.Body.Bytes(), &replayResp)
+	if replayResp.Code == model.CodeSuccess {
+		t.Fatalf("expected replayed nonce login to fail")
+	}
 
 	// 3. Create migration task and update status
 	createReq := httptest.NewRequest(http.MethodPost, "/api/v1/migration_task/create", bytes.NewBufferString(`{"migration_key":"order-query","description":"orders"}`))
@@ -116,5 +171,32 @@ func TestAdminAPI_AuthTaskAndCELValidation(t *testing.T) {
 	_ = json.Unmarshal(bw.Body.Bytes(), &badRuleResp)
 	if badRuleResp.Code == model.CodeSuccess {
 		t.Fatalf("expected invalid CEL rule to be rejected, got %+v", badRuleResp)
+	}
+}
+
+func TestAdminAPI_LogoutRevokesJWT(t *testing.T) {
+	r := setupAdminRouter(t)
+	_, _, loginResp := doChallengeLogin(t, r, "admin", "secret123")
+	if loginResp.Code != model.CodeSuccess || loginResp.Data.Token == "" {
+		t.Fatalf("login failed: %+v", loginResp)
+	}
+	bearer := "Bearer " + loginResp.Data.Token
+
+	// Logout revokes token
+	logoutReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", nil)
+	logoutReq.Header.Set("Authorization", bearer)
+	lw := httptest.NewRecorder()
+	r.ServeHTTP(lw, logoutReq)
+
+	// Subsequent call with revoked JWT must be rejected
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/query_current_user", nil)
+	req.Header.Set("Authorization", bearer)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	var resp model.Result[any]
+	_ = json.Unmarshal(w.Body.Bytes(), &resp)
+	if resp.Code != model.CodeUnauthorized {
+		t.Fatalf("expected revoked token to fail with %d, got %+v", model.CodeUnauthorized, resp)
 	}
 }

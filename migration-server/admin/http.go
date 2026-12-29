@@ -1,10 +1,15 @@
 package admin
 
 import (
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/HBulgat/migration-server/diff"
@@ -26,25 +31,108 @@ type AuthConfig struct {
 }
 
 type Deps struct {
-	ConfigStore configstore.Store
-	RecordStore recordstore.Store
-	DiffEngine  *diff.Engine
-	Auth        AuthConfig
+	ConfigStore    configstore.Store
+	RecordStore    recordstore.Store
+	DiffEngine     *diff.Engine
+	TokenBlacklist *middleware.TokenBlacklist
+	Auth           AuthConfig
+}
+
+type challengeStore struct {
+	mu     sync.Mutex
+	nonces map[string]time.Time
+}
+
+func newChallengeStore() *challengeStore {
+	return &challengeStore{nonces: make(map[string]time.Time)}
+}
+
+func (cs *challengeStore) issue(ttl time.Duration) (string, error) {
+	buf := make([]byte, 16)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	nonce := hex.EncodeToString(buf)
+	now := time.Now()
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	for k, exp := range cs.nonces {
+		if now.After(exp) {
+			delete(cs.nonces, k)
+		}
+	}
+	if len(cs.nonces) > 4096 {
+		cs.nonces = make(map[string]time.Time)
+	}
+	cs.nonces[nonce] = now.Add(ttl)
+	return nonce, nil
+}
+
+func (cs *challengeStore) consume(nonce string) bool {
+	if nonce == "" {
+		return false
+	}
+	now := time.Now()
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	exp, ok := cs.nonces[nonce]
+	if !ok {
+		return false
+	}
+	delete(cs.nonces, nonce)
+	return now.Before(exp)
+}
+
+func sha256Hex(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
 }
 
 // RegisterHTTP mounts all Admin API routes with full protocol compatibility.
 func RegisterHTTP(r *gin.Engine, deps Deps) {
-	// Public login endpoint
+	challenges := newChallengeStore()
+	blacklist := deps.TokenBlacklist
+	if blacklist == nil {
+		blacklist = middleware.NewTokenBlacklist()
+	}
+
+	// One-time login challenge (prevents plaintext password transmission and replay)
+	r.GET("/api/v1/auth/challenge", func(c *gin.Context) {
+		nonce, err := challenges.issue(60 * time.Second)
+		if err != nil {
+			c.JSON(http.StatusOK, model.Fail(model.CodeInternalError, "failed to generate challenge"))
+			return
+		}
+		c.JSON(http.StatusOK, model.OK(gin.H{
+			"nonce":      nonce,
+			"expires_in": 60,
+		}))
+	})
+
+	// Public login endpoint (requires challenge-response hash; rejects plaintext password)
 	r.POST("/api/v1/auth/login", func(c *gin.Context) {
 		var req struct {
-			Username string `json:"username"`
-			Password string `json:"password"`
+			Username     string `json:"username"`
+			Nonce        string `json:"nonce"`
+			PasswordHash string `json:"password_hash"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusOK, model.Fail(model.CodeBadRequest, err.Error()))
 			return
 		}
-		if req.Username != deps.Auth.Username || req.Password != deps.Auth.Password {
+		if req.Nonce == "" || req.PasswordHash == "" {
+			c.JSON(http.StatusOK, model.Fail(model.CodeBadRequest, "challenge nonce and password_hash are required (plaintext password is not accepted)"))
+			return
+		}
+		if !challenges.consume(req.Nonce) {
+			c.JSON(http.StatusOK, model.Fail(model.CodeUnauthorized, "invalid or expired login challenge"))
+			return
+		}
+		expectedPassHash := sha256Hex(deps.Auth.Username + ":" + deps.Auth.Password)
+		expectedProof := sha256Hex(expectedPassHash + ":" + req.Nonce)
+		userOK := subtle.ConstantTimeCompare([]byte(req.Username), []byte(deps.Auth.Username)) == 1
+		proofOK := subtle.ConstantTimeCompare([]byte(strings.ToLower(req.PasswordHash)), []byte(expectedProof)) == 1
+		if !userOK || !proofOK {
 			c.JSON(http.StatusOK, model.Fail(model.CodeUnauthorized, "invalid username or password"))
 			return
 		}
@@ -70,10 +158,19 @@ func RegisterHTTP(r *gin.Engine, deps Deps) {
 		}))
 	})
 
-	protected := r.Group("/api/v1", middleware.JWT(deps.Auth.JWTSecret))
+	protected := r.Group("/api/v1", middleware.JWTWithBlacklist(deps.Auth.JWTSecret, blacklist))
 
 	// Auth
 	protected.POST("/auth/logout", func(c *gin.Context) {
+		if raw, ok := c.Get(middleware.ContextTokenKey); ok {
+			if tokStr, ok := raw.(string); ok {
+				var exp time.Time
+				if expVal, ok := c.Get(middleware.ContextExpKey); ok {
+					exp, _ = expVal.(time.Time)
+				}
+				blacklist.Revoke(tokStr, exp)
+			}
+		}
 		c.JSON(http.StatusOK, model.OK(true))
 	})
 	protected.GET("/auth/query_current_user", func(c *gin.Context) {
