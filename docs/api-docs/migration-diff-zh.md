@@ -1,150 +1,45 @@
-# migration-diff 接口文档（中文版）
+# Diff 与 SDK 接入 API 文档（`bulgat.migration.diff` · Go v2）
 
-> 说明：这是新增的中文版接口文档，字段与约束与英文版保持一致。
-
-
-## 1. 概览
-
-- 服务：`migration-diff`
-- 基础路径: `/api/v1`
-- 请求类型: `application/json`
-
-### 1.1 统一响应结构
-
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| code | integer | `0` for success; validation errors are usually `400`; business errors use business codes (for example `10400`). |
-| message | string | Human-readable message. |
-| data | object or null | Endpoint payload. |
-
-成功示例:
-
-```json
-{
-  "code": 0,
-  "message": "success",
-  "data": {}
-}
-```
+- **服务规范名**：`bulgat.migration.diff`（`migration-server --mode=diff`；合体部署 `--mode=all` 时由 `bulgat.migration.admin` 同端口提供）
+- **鉴权方式**：所有接口强制校验请求头 `X-Internal-Token: <MIGRATION_AUTH_INTERNAL_TOKEN>`（恒定时间比较），鉴权失败返回 HTTP 200 + `code=401` JSON。
 
 ---
 
-## 2. Diff执行接口
+## 1. SDK 配置拉取接口（`/api/internal/sdk`）
 
-- 方法: `POST`
-- 路径: `/api/v1/diff`
+### 1.1 查询迁移任务状态
+- **接口**：`POST /api/internal/sdk/migration_task/query`
+- **请求体**：`{"migration_key": "order-detail-query"}`
+- **响应**：返回 `MigrationTask`（含 `migration_key`、`status` 1–7、`description`）。
 
-### 2.1 请求体
+### 1.2 拉取灰度规则列表
+- **接口**：`GET /api/internal/sdk/gray_rule/list?migration_key=order-detail-query`
+- **响应**：返回 `GrayRule[]`（空结果恒为 `[]`）。
 
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| migration_key | string | 是 | 必填, max length `128`, 否 whitespace. |
-| trace_id | string | 否 | Trace id. |
-| old_json | string | 是 | Old response JSON string. |
-| new_json | string | 是 | New response JSON string. |
-| old_cost_time_ms | integer | 否 | Must be `>= 0` when provided. |
-| new_cost_time_ms | integer | 否 | Must be `>= 0` when provided. |
-| gray_param | string | 否 | Gray params, stored as-is. |
+---
 
-请求示例：
+## 2. Diff 比对上报接口（`/api/v1/diff`）
 
-```json
-{
-  "migration_key": "user.query",
-  "trace_id": "trace-123",
-  "old_json": "{\"name\":\"tom\",\"age\":18}",
-  "new_json": "{\"name\":\"tom\",\"age\":19}",
-  "old_cost_time_ms": 12,
-  "new_cost_time_ms": 10,
-  "gray_param": "{\"uid\":1001}"
-}
-```
-
-### 2.2 响应 data
-
-`data` is `DiffExecute响应`:
-
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| has_diff | boolean | 是否有差异。 |
-| diff_results | array<DiffItem响应> | 差异明细列表。 |
-| cost_time_ms | long | Diff计算耗时(ms)。 |
-
-`DiffItem响应` fields:
-
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| path | string | Diff path, for example `user.name` or `items[0].price`. |
-| old_value | string | Old value. |
-| new_value | string | New value. |
-| diff_type | string | `ADD` / `REMOVE` / `MODIFY`. |
-
-成功示例:
-
-```json
-{
-  "code": 0,
-  "message": "success",
-  "data": {
-    "has_diff": true,
-    "diff_results": [
-      {
-        "path": "age",
-        "old_value": "18",
-        "new_value": "19",
-        "diff_type": "MODIFY"
-      }
-    ],
-    "cost_time_ms": 5
+### 2.1 单条比对上报
+- **接口**：`POST /api/v1/diff`
+- **核心字段**：
+  ```json
+  {
+    "migration_key": "order-detail-query",
+    "trace_id": "tr-20261229-001",
+    "old_json": "{\"id\":1,\"price\":99.5}",
+    "new_json": "{\"id\":1,\"price\":99.5}",
+    "old_cost_time_ms": 24,
+    "new_cost_time_ms": 9,
+    "old_success": true,
+    "new_success": true,
+    "migration_status": 3,
+    "gray_hit": true
   }
-}
-```
+  ```
+- **限制**：`migration_key` 最长 64 字符；`old_json` / `new_json` 单字段最大 2MB；`trace_id` 为空时服务端自动补全 `tr-<uuidv7>`。
+- **处理流程**：加载并按 `weight` 降序应用 `SORT` → 递归比对（`UseNumber()` 保持 64 位整数精度）→ 应用 `IGNORE` / `TOLERANCE` / `SCRIPT` (CEL `CostLimit=10000`) 规则 → 记录 Prometheus 指标 → 按 `NoDiffSampleRate` 落库 `diff_record` → 有差异或异常时异步触发飞书告警（带每任务滑动窗口限流）。
 
----
-
-## 3. 运行时规则行为
-
-Rules are loaded by `migration_key` from config center, and enabled rules are applied in this service.
-
-支持的规则类型：
-- `IGNORE`
-- `TOLERANCE`
-- `SCRIPT` (SpEL)
-- `SORT` (sort arrays by configured field before comparing)
-
-单条规则非法时，会被忽略，Diff仍会继续执行。
-
----
-
-## 4. 常见错误响应
-
-参数校验失败示例:
-
-```json
-{
-  "code": 400,
-  "message": "Validation failed: must 否t be blank",
-  "data": null
-}
-```
-
-业务错误示例:
-
-```json
-{
-  "code": 10400,
-  "message": "invalid diff payload",
-  "data": null
-}
-```
-
-常见 message：
-- `diff command is required`
-- `migration_key is required`
-- `migration_key is too long`
-- `migration_key must 否t contain space`
-- `old_json is required`
-- `new_json is required`
-- `old_cost_time_ms must be greater than or equal to 0`
-- `new_cost_time_ms must be greater than or equal to 0`
-- `invalid diff payload`
+### 2.2 批量比对上报
+- **接口**：`POST /api/v1/diff/batch`
+- **请求体**：`ExecuteRequest[]`（单批最多 `200` 条，服务端工作池并发执行）。

@@ -1,402 +1,80 @@
-# migration-admin-api 接口文档（中文版）
+# 管理端 API 接口文档（`bulgat.migration.admin` · Go v2）
 
-> 说明：这是新增的中文版接口文档，字段与约束与英文版保持一致。
-
-
-## 1. 概览
-
-- 服务：`migration-admin-api`
-- 基础路径: `/api/v1`
-- 请求类型: `application/json`
-
-### 1.1 统一响应结构
-
-所有接口都返回如下包装结构：
-
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| code | integer | `0` for success; validation errors are usually `400`; business errors use business codes (for example `10400`, `404`). |
-| message | string | Human-readable message. |
-| data | object or null | Endpoint payload. |
-
-成功示例:
-
-```json
-{
-  "code": 0,
-  "message": "success",
-  "data": null
-}
-```
-
-### 1.2 分页对象
-
-List APIs return `PageResult<T>` in `data`:
-
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| current | integer | Current page number. |
-| size | integer | 每页条数。 |
-| total | long | Total records. |
-| list | array<T> | Page data list. |
-
-### 1.3 通用校验说明
-
-For request-body field `migration_key`:
-- required
-- max length `128`
-- 否 whitespace characters
-
-For paging query params:
-- `page >= 1`
-- `1 <= page_size <= 200`
+- **服务规范名**：`bulgat.migration.admin`（`migration-server --mode=admin|all`）
+- **通用响应格式**：`{"code": 200, "message": "success", "data": ...}`（JSON 字段统一 `snake_case`，空列表序列化为 `[]`）
+- **鉴权方式**：除登录挑战与登录接口外，全部 `/api/v1/**` 需携带 `Authorization: Bearer <JWT>`，详见 [migration-auth-api.md](migration-auth-api.md)。
 
 ---
 
-## 2. 迁移任务接口
+## 1. 迁移任务管理（`/api/v1/migration_task`）
 
-基础路径: `/api/v1/migration_task`
-
-### 2.1 创建任务
-
-- 方法: `POST`
-- 路径: `/create`
-
-请求体:
-
-| 字段 | 类型 | 必填 | 说明 |
+| 方法 | 路径 | 说明 | 核心参数 |
 |---|---|---|---|
-| migration_key | string | 是 | Unique task key. |
-| status | integer | 是 | Status code in `1..7`. |
-| description | string | 否 | 任务描述。 |
-
-响应 `data`: `MigrationTask响应`
-
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| migration_key | string | 迁移任务 key。 |
-| status | integer | Current status code. |
-| description | string | 任务描述。 |
-| create_time | string(datetime) | 创建时间。 |
-| update_time | string(datetime) | 更新时间。 |
-
-成功示例:
-
-```json
-{
-  "code": 0,
-  "message": "success",
-  "data": {
-    "migration_key": "user.query",
-    "status": 1,
-    "description": "query old API",
-    "create_time": "2026-02-24T10:00:00",
-    "update_time": "2026-02-24T10:00:00"
-  }
-}
-```
-
-### 2.2 更新任务
-
-- 方法: `POST`
-- 路径: `/update`
-
-请求体:
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| migration_key | string | 是 | 迁移任务 key。 |
-| status | integer | 否 | New status code in `1..7`. |
-| description | string | 否 | New description. |
-
-Business rule: at least one of `status` and `description` must be provided.
-
-响应: `Result<Void>` (`data` is `null` on success).
-
-### 2.3 查询任务
-
-- 方法: `POST`
-- 路径: `/query`
-
-请求体:
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| migration_key | string | 是 | 迁移任务 key。 |
-
-响应 `data`: `MigrationTask响应`.
-
-### 2.4 删除任务
-
-- 方法: `POST`
-- 路径: `/delete`
-
-请求体:
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| migration_key | string | 是 | 迁移任务 key。 |
-
-响应: `Result<Void>`.
-
-### 2.5 任务分页列表
-
-- 方法: `GET`
-- 路径: `/list`
-
-Query参数:
-
-| Param | 类型 | 必填 | Default | 说明 |
-|---|---|---|---|---|
-| page | integer | 否 | `1` | 页码。 |
-| page_size | integer | 否 | `10` | 每页条数。 |
-| status | integer | 否 | - | Filter by status (`1..7`). |
-| keyword | string | 否 | - | Fuzzy match by `migration_key`. |
-
-响应 `data`: `PageResult<MigrationTask响应>`.
-
-### 2.6 更新任务 status
-
-- 方法: `POST`
-- 路径: `/update_status`
-
-请求体:
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| migration_key | string | 是 | 迁移任务 key。 |
-| target_status | integer | 是 | Target status in `1..7`. |
-
-Status transition rule:
-- same status is allowed
-- rollback is allowed
-- forward transition must be exactly `+1`
-
-响应: `Result<Void>`.
+| `POST` | `/api/v1/migration_task/create` | 创建任务 | `migration_key`, `status` (1-7, 默认1), `description` |
+| `POST` | `/api/v1/migration_task/update` | 更新任务描述/阶段 | `migration_key`, `status` (可选), `description` |
+| `POST` | `/api/v1/migration_task/update_status` | 切换迁移阶段（1-7） | `migration_key`, `status` (1-7) |
+| `POST` | `/api/v1/migration_task/query` | 查询单个任务 | `migration_key` |
+| `POST` | `/api/v1/migration_task/delete` | 删除任务 | `migration_key` |
+| `GET` | `/api/v1/migration_task/list_all` | 查询全部任务（不分页） | 无 |
+| `GET` | `/api/v1/migration_task/list` | 分页查询任务 | Query: `migration_key`, `page`, `page_size` (最大200) |
 
 ---
 
-## 3. 灰度规则接口
+## 2. 灰度规则管理（`/api/v1/gray_rule`）
 
-基础路径: `/api/v1/gray_rule`
+支持规则类型：`PERCENTAGE`（0-100）、`WHITELIST`（JSON 字符串数组）、`BLACKLIST`（JSON 字符串数组）、`EXPRESSION`（JMESPath 表达式）。
 
-### 3.1 创建灰度规则
-
-- 方法: `POST`
-- 路径: `/create`
-
-请求体:
-
-| 字段 | 类型 | 必填 | 说明 |
+| 方法 | 路径 | 说明 | 核心参数 |
 |---|---|---|---|
-| migration_key | string | 是 | 迁移任务 key。 |
-| rule_type | string | 是 | `PERCENTAGE` / `BLACKLIST` / `WHITELIST` / `EXPRESSION`. |
-| rule_value | string | 是 | Rule value. |
-| enable | boolean | 是 | Enabled flag. |
-
-`rule_value` constraints:
-- `PERCENTAGE`: integer in `[0,100]`
-- `BLACKLIST` and `WHITELIST`: JSON array string
-- `EXPRESSION`: 否n-empty string
-
-响应 `data`: `GrayRule响应`
-
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| rule_id | string | Rule id. |
-| migration_key | string | 迁移任务 key。 |
-| rule_type | string | Rule type. |
-| rule_value | string | Rule value. |
-| enable | boolean | Enabled flag. |
-| create_time | string(datetime) | 创建时间。 |
-| update_time | string(datetime) | 更新时间。 |
-
-### 3.2 更新灰度规则
-
-- 方法: `POST`
-- 路径: `/update`
-
-请求体:
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| migration_key | string | 是 | 迁移任务 key。 |
-| rule_id | string | 是 | Rule id. |
-| rule_type | string | 否 | New rule type. |
-| rule_value | string | 否 | New rule value. |
-| enable | boolean | 否 | New enabled flag. |
-
-Business rule: at least one of `rule_type`, `rule_value`, `enable` must be provided.
-
-响应: `Result<Void>`.
-
-### 3.3 删除灰度规则
-
-- 方法: `POST`
-- 路径: `/delete`
-
-请求体:
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| migration_key | string | 是 | 迁移任务 key。 |
-| rule_id | string | 是 | Rule id. |
-
-响应: `Result<Void>`.
-
-### 3.4 更新灰度规则 enable
-
-- 方法: `POST`
-- 路径: `/update_enable`
-
-请求体:
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| migration_key | string | 是 | 迁移任务 key。 |
-| rule_id | string | 是 | Rule id. |
-| enable | boolean | 是 | Enabled flag. |
-
-响应: `Result<Void>`.
-
-### 3.5 规则分页列表
-
-- 方法: `GET`
-- 路径: `/list`
-
-Query参数:
-
-| Param | 类型 | 必填 | Default | 说明 |
-|---|---|---|---|---|
-| migration_key | string | 是 | - | 迁移任务 key。 |
-| page | integer | 否 | `1` | 页码。 |
-| page_size | integer | 否 | `10` | 每页条数。 |
-
-响应 `data`: `PageResult<GrayRule响应>`.
+| `POST` | `/api/v1/gray_rule/create` | 创建灰度规则 | `migration_key`, `rule_type`, `rule_value`, `enable`, `rule_id`(可选) |
+| `POST` | `/api/v1/gray_rule/update` | 更新灰度规则 | `migration_key`, `rule_id`, `rule_type`, `rule_value`, `enable` |
+| `POST` | `/api/v1/gray_rule/update_enable` | 启停灰度规则 | `migration_key`, `rule_id`, `enable` |
+| `POST` | `/api/v1/gray_rule/delete` | 删除灰度规则 | `migration_key`, `rule_id` |
+| `GET` | `/api/v1/gray_rule/list` | 列出任务灰度规则 | Query: `migration_key` |
 
 ---
 
-## 4. Diff记录查询接口
+## 3. Diff 规则管理（`/api/v1/diff_rule`）
 
-基础路径: `/api/v1/diff_record`
+支持规则类型：`IGNORE`（忽略字段）、`TOLERANCE`（十进制绝对误差容差）、`SORT`（数组按字段排序预处理）、`SCRIPT`（`google/cel-go` 布尔表达式，可用变量：`oldValue`、`newValue`、`fieldPath`、`diffType`，返回 `true` 时忽略该差异；创建与更新时服务端强制编译校验）。
 
-### 4.1 Diff记录分页列表
-
-- 方法: `GET`
-- 路径: `/list`
-
-Query参数:
-
-| Param | 类型 | 必填 | Default | 说明 |
-|---|---|---|---|---|
-| migration_key | string | 是 | - | 迁移任务 key。 |
-| has_diff | integer | 否 | - | `0` or `1`. |
-| start_date | string(date) | 否 | - | `yyyy-MM-dd`. |
-| end_date | string(date) | 否 | - | `yyyy-MM-dd`. |
-| page | integer | 否 | `1` | 页码。 |
-| page_size | integer | 否 | `10` | 每页条数。 |
-
-Business rule: if both dates are provided, `start_date <= end_date`.
-
-响应 `data`: `PageResult<DiffRecord响应>`.
-
-`DiffRecord响应` fields:
-
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| id | long | 记录ID。 |
-| migration_key | string | 迁移任务 key。 |
-| trace_id | string | 链路ID。 |
-| old_response | string | Old response body. |
-| new_response | string | New response body. |
-| diff_results | array<DiffItem响应> | Diff details. |
-| has_diff | boolean | Whether diff exists. |
-| diff_type | string | Diff summary type. |
-| gray_param | string | Gray params. |
-| old_cost_time_ms | integer | Old api cost in ms. |
-| new_cost_time_ms | integer | New api cost in ms. |
-| total_cost_time_ms | integer | Total cost in ms. |
-| create_time | string(datetime) | 创建时间。 |
-
-`DiffItem响应` fields:
-
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| field_path | string | 字段 path. |
-| old_value | string | Old value. |
-| new_value | string | New value. |
-| diff_type | string | `ADD` / `REMOVE` / `MODIFY`. |
-
-### 4.2 Diff记录详情
-
-- 方法: `GET`
-- 路径: `/detail`
-
-Query参数:
-
-| Param | 类型 | 必填 | 说明 |
+| 方法 | 路径 | 说明 | 核心参数 |
 |---|---|---|---|
-| id | long | 是 | 记录ID。 |
-
-响应 `data`: `DiffRecord响应`.
-
-### 4.3 Diff统计
-
-- 方法: `GET`
-- 路径: `/statistics`
-
-Query参数:
-
-| Param | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| migration_key | string | 是 | 迁移任务 key。 |
-| start_date | string(date) | 否 | `yyyy-MM-dd`. |
-| end_date | string(date) | 否 | `yyyy-MM-dd`. |
-
-Business rule: if both dates are provided, `start_date <= end_date`.
-
-响应 `data`: `DiffStatistics响应`
-
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| total_count | long | Total records. |
-| diff_count | long | Records with diff. |
-| diff_rate | double | Diff rate in `[0,1]`. |
-| avg_old_cost_time | int | Avg old api cost. |
-| avg_new_cost_time | int | Avg new api cost. |
+| `POST` | `/api/v1/diff_rule/create` | 创建 Diff 规则 | `migration_key`, `rule_type`, `field_path`, `rule_value`, `weight`, `enable` |
+| `POST` | `/api/v1/diff_rule/update` | 更新 Diff 规则 | `migration_key`, `rule_id`, `rule_type`, `field_path`, `rule_value`, `weight`, `enable` |
+| `POST` | `/api/v1/diff_rule/update_enable` | 启停 Diff 规则 | `migration_key`, `rule_id`, `enable` |
+| `POST` | `/api/v1/diff_rule/delete` | 删除 Diff 规则 | `migration_key`, `rule_id` |
+| `GET` | `/api/v1/diff_rule/list` | 列出任务 Diff 规则 | Query: `migration_key` |
 
 ---
 
-## 5. 常见错误响应
+## 4. Diff 记录与统计（`/api/v1/diff_record`）
 
-参数校验失败示例:
+| 方法 | 路径 | 说明 | 核心参数 |
+|---|---|---|---|
+| `GET` | `/api/v1/diff_record/list` | 分页检索比对记录 | Query: `migration_key`, `trace_id`, `has_diff` (`true`/`false`), `page`, `page_size` |
+| `GET` | `/api/v1/diff_record/detail` | 查看单条完整新旧响应与差异明细 | Query: `id` |
+| `GET` | `/api/v1/diff_record/statistics` | 聚合统计（总量、差异数、差异率、新旧平均耗时） | Query: `migration_key`, `start_time` (RFC3339), `end_time` (RFC3339) |
 
-```json
-{
-  "code": 400,
-  "message": "Validation failed: must 否t be blank",
-  "data": null
-}
-```
+---
 
-业务错误示例:
+## 5. 告警规则与模板（`/api/v1/alert-rules` & `/api/v1/alert-templates`）
 
-```json
-{
-  "code": 10400,
-  "message": "start_date must 否t be later than end_date",
-  "data": null
-}
-```
+| 方法 | 路径 | 说明 | 核心参数 |
+|---|---|---|---|
+| `POST` | `/api/v1/alert-rules/create` | 创建告警规则 | `migration_key`, `name`, `channel` (`FEISHU`), `template_key`, `receivers` (Webhook 数组), `enable` |
+| `POST` | `/api/v1/alert-rules/update` | 更新告警规则 | 同上 + `rule_id` |
+| `POST` | `/api/v1/alert-rules/update-enable` | 启停告警规则 | `migration_key`, `rule_id`, `enable` |
+| `POST` | `/api/v1/alert-rules/delete` | 删除告警规则 | `migration_key`, `rule_id` |
+| `POST` | `/api/v1/alert-rules/list` | 查询任务告警规则 | `migration_key` |
+| `POST` | `/api/v1/alert-templates/create` | 创建告警 JSON 模板 | `template_key`, `name`, `channel`, `template` |
+| `POST` | `/api/v1/alert-templates/update` | 更新告警 JSON 模板 | `template_key`, `name`, `channel`, `template` |
+| `POST` | `/api/v1/alert-templates/list` | 查询全部告警模板 | `{}` |
 
-常见 message：
-- `page must be greater than or equal to 1`
-- `pageSize out of range [1,200]`
-- `status out of range [1,7]`
-- `start_date must 否t be later than end_date`
-- `migration task 否t found: ...`
-- `gray rule 否t found: ...`
-- `diff record 否t found: ...`
-- `migration_key is required`
-- `migration_key is too long`
-- `migration_key must 否t contain space`
+---
+
+## 6. 运维观测与远程 MCP 端点
+
+- `GET /healthz` / `GET /readyz`：健康检查，返回 `{"status":"ok","service":"bulgat.migration.admin","mode":"..."}`。
+- `GET /metrics`：Prometheus 指标端点（需 `Authorization: Bearer <MIGRATION_AUTH_INTERNAL_TOKEN>`）。
+- `POST /mcp`：内置远程 Streamable HTTP MCP 端点，详见 [../mcp.md](../mcp.md)。

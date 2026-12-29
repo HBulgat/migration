@@ -1,12 +1,12 @@
 # Migration MCP Server（内置于 `migration-server`）
 
-`migration-server` 原生内置了远程 **Streamable HTTP MCP Server**（端点 `POST /mcp`，在 `--mode=all` 或 `--mode=admin` 下自动启用），直接访问进程内 `ConfigStore`、`RecordStore` 与 `DiffEngine`，**无需本地安装任何二进制或额外进程**。
+`migration-server` 原生内置了远程 **Streamable HTTP MCP Server**（端点 `POST /mcp`，`serverInfo.name` 为 `bulgat.migration.admin`，在 `--mode=all` 或 `--mode=admin` 下自动启用），直接访问进程内 `ConfigStore`、`RecordStore` 与 `DiffEngine`，**无需本地安装任何二进制或额外进程**。
 
 ## 1. 客户端接入配置
 
-支持两种认证方式（任选其一）：
-- `X-Internal-Token`：静态服务令牌（默认 `MIGRATION_DEFAULT_SDK_TOKEN`，与 `MIGRATION_AUTH_INTERNAL_TOKEN` 一致，适合长期免过期接入）
-- `Authorization: Bearer <jwt>`：通过 `/api/v1/auth/login` 签发的管理员 JWT
+支持两种认证方式（任选其一，未通过返回标准 HTTP `401`）：
+- `X-Internal-Token`：静态服务令牌（与 `MIGRATION_AUTH_INTERNAL_TOKEN` 一致，适合长期免过期接入）
+- `Authorization: Bearer <jwt>`：通过 Challenge-Response 登录签发的管理员 JWT（与管理端共享登出撤销黑名单，登出后立即失效）
 
 在支持远程 Streamable HTTP MCP 的客户端（Antigravity、Cursor、Claude Code 等）中配置：
 
@@ -14,9 +14,9 @@
 {
   "mcpServers": {
     "migration": {
-      "url": "http://127.0.0.1:8080/mcp",
+      "url": "https://<your-migration-host>/mcp",
       "headers": {
-        "X-Internal-Token": "MIGRATION_DEFAULT_SDK_TOKEN"
+        "X-Internal-Token": "<your-internal-token>"
       }
     }
   }
