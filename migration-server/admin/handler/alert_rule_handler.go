@@ -9,17 +9,18 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// alertHandler 处理告警规则与告警消息模板的增删改查。
-type AlertHandler struct {
+// AlertRuleHandler 处理告警规则的增删改查与启停控制。
+type AlertRuleHandler struct {
 	store configstore.Store
 }
 
-func NewAlertHandler(store configstore.Store) *AlertHandler {
-	return &AlertHandler{store: store}
+// NewAlertRuleHandler 创建告警规则处理器。
+func NewAlertRuleHandler(store configstore.Store) *AlertRuleHandler {
+	return &AlertRuleHandler{store: store}
 }
 
-// CreateAlertRule 创建告警规则。
-func (h *AlertHandler) CreateAlertRule(c *gin.Context) {
+// Create 创建告警规则。
+func (h *AlertRuleHandler) Create(c *gin.Context) {
 	var req model.AlertRule
 	if err := c.ShouldBindJSON(&req); err != nil || req.MigrationKey == "" || req.Name == "" {
 		c.JSON(http.StatusOK, model.Fail(model.CodeBadRequest, "migration_key and name are required"))
@@ -35,8 +36,8 @@ func (h *AlertHandler) CreateAlertRule(c *gin.Context) {
 	c.JSON(http.StatusOK, model.OK(&req))
 }
 
-// UpdateAlertRule 更新告警规则配置。
-func (h *AlertHandler) UpdateAlertRule(c *gin.Context) {
+// Update 更新告警规则配置。
+func (h *AlertRuleHandler) Update(c *gin.Context) {
 	var req model.AlertRule
 	if err := c.ShouldBindJSON(&req); err != nil || req.MigrationKey == "" || req.RuleID == "" {
 		c.JSON(http.StatusOK, model.Fail(model.CodeBadRequest, "migration_key and rule_id are required"))
@@ -49,8 +50,8 @@ func (h *AlertHandler) UpdateAlertRule(c *gin.Context) {
 	c.JSON(http.StatusOK, model.OK(&req))
 }
 
-// UpdateAlertRuleEnable 切换告警规则的启用状态。
-func (h *AlertHandler) UpdateAlertRuleEnable(c *gin.Context) {
+// UpdateEnable 切换告警规则的启用状态。
+func (h *AlertRuleHandler) UpdateEnable(c *gin.Context) {
 	var req struct {
 		MigrationKey string `json:"migration_key"`
 		RuleID       string `json:"rule_id"`
@@ -79,8 +80,8 @@ func (h *AlertHandler) UpdateAlertRuleEnable(c *gin.Context) {
 	c.JSON(http.StatusOK, model.Fail(model.CodeNotFound, "alert rule not found"))
 }
 
-// DeleteAlertRule 删除指定的告警规则。
-func (h *AlertHandler) DeleteAlertRule(c *gin.Context) {
+// Delete 删除指定的告警规则。
+func (h *AlertRuleHandler) Delete(c *gin.Context) {
 	var req struct {
 		MigrationKey string `json:"migration_key"`
 		RuleID       string `json:"rule_id"`
@@ -96,8 +97,8 @@ func (h *AlertHandler) DeleteAlertRule(c *gin.Context) {
 	c.JSON(http.StatusOK, model.OK(true))
 }
 
-// ListAlertRules 查询指定任务的告警规则列表。
-func (h *AlertHandler) ListAlertRules(c *gin.Context) {
+// List 查询指定任务的告警规则列表。
+func (h *AlertRuleHandler) List(c *gin.Context) {
 	var req struct {
 		MigrationKey string `json:"migration_key"`
 	}
@@ -108,42 +109,4 @@ func (h *AlertHandler) ListAlertRules(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, model.OK(rules))
-}
-
-// CreateAlertTemplate 创建告警消息模板。
-func (h *AlertHandler) CreateAlertTemplate(c *gin.Context) {
-	var req model.AlertTemplate
-	if err := c.ShouldBindJSON(&req); err != nil || req.TemplateKey == "" {
-		c.JSON(http.StatusOK, model.Fail(model.CodeBadRequest, "template_key is required"))
-		return
-	}
-	if err := h.store.CreateAlertTemplate(c.Request.Context(), &req); err != nil {
-		writeStoreErr(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, model.OK(&req))
-}
-
-// UpdateAlertTemplate 更新告警消息模板内容。
-func (h *AlertHandler) UpdateAlertTemplate(c *gin.Context) {
-	var req model.AlertTemplate
-	if err := c.ShouldBindJSON(&req); err != nil || req.TemplateKey == "" {
-		c.JSON(http.StatusOK, model.Fail(model.CodeBadRequest, "template_key is required"))
-		return
-	}
-	if err := h.store.UpdateAlertTemplate(c.Request.Context(), &req); err != nil {
-		writeStoreErr(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, model.OK(&req))
-}
-
-// ListAlertTemplates 返回全部告警消息模板列表。
-func (h *AlertHandler) ListAlertTemplates(c *gin.Context) {
-	tpls, err := h.store.ListAlertTemplates(c.Request.Context())
-	if err != nil {
-		writeStoreErr(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, model.OK(tpls))
 }

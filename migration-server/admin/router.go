@@ -30,9 +30,11 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 
 	authH := adminhandler.NewAuthHandler(deps.Auth, blacklist)
 	taskH := adminhandler.NewTaskHandler(deps.ConfigStore)
-	ruleH := adminhandler.NewRuleHandler(deps.ConfigStore, deps.DiffEngine)
+	grayH := adminhandler.NewGrayRuleHandler(deps.ConfigStore)
+	diffRuleH := adminhandler.NewDiffRuleHandler(deps.ConfigStore, deps.DiffEngine)
 	recordH := adminhandler.NewRecordHandler(deps.RecordStore)
-	alertH := adminhandler.NewAlertHandler(deps.ConfigStore)
+	alertRuleH := adminhandler.NewAlertRuleHandler(deps.ConfigStore)
+	alertTplH := adminhandler.NewAlertTemplateHandler(deps.ConfigStore)
 
 	// 公开认证接口（挑战码与非明文登录）
 	r.GET("/api/v1/auth/challenge", authH.Challenge)
@@ -57,19 +59,19 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 
 	// 灰度规则管理
 	gr := protected.Group("/gray_rule")
-	gr.POST("/create", ruleH.CreateGrayRule)
-	gr.POST("/update", ruleH.UpdateGrayRule)
-	gr.POST("/update_enable", ruleH.UpdateGrayRuleEnable)
-	gr.POST("/delete", ruleH.DeleteGrayRule)
-	gr.GET("/list", ruleH.ListGrayRules)
+	gr.POST("/create", grayH.Create)
+	gr.POST("/update", grayH.Update)
+	gr.POST("/update_enable", grayH.UpdateEnable)
+	gr.POST("/delete", grayH.Delete)
+	gr.GET("/list", grayH.List)
 
 	// Diff 规则管理
 	dr := protected.Group("/diff_rule")
-	dr.POST("/create", ruleH.CreateDiffRule)
-	dr.POST("/update", ruleH.UpdateDiffRule)
-	dr.POST("/update_enable", ruleH.UpdateDiffRuleEnable)
-	dr.POST("/delete", ruleH.DeleteDiffRule)
-	dr.GET("/list", ruleH.ListDiffRules)
+	dr.POST("/create", diffRuleH.Create)
+	dr.POST("/update", diffRuleH.Update)
+	dr.POST("/update_enable", diffRuleH.UpdateEnable)
+	dr.POST("/delete", diffRuleH.Delete)
+	dr.GET("/list", diffRuleH.List)
 
 	// Diff 记录与统计查询
 	rec := protected.Group("/diff_record")
@@ -79,15 +81,15 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 
 	// 告警规则管理
 	ar := protected.Group("/alert-rules")
-	ar.POST("/create", alertH.CreateAlertRule)
-	ar.POST("/update", alertH.UpdateAlertRule)
-	ar.POST("/update-enable", alertH.UpdateAlertRuleEnable)
-	ar.POST("/delete", alertH.DeleteAlertRule)
-	ar.POST("/list", alertH.ListAlertRules)
+	ar.POST("/create", alertRuleH.Create)
+	ar.POST("/update", alertRuleH.Update)
+	ar.POST("/update-enable", alertRuleH.UpdateEnable)
+	ar.POST("/delete", alertRuleH.Delete)
+	ar.POST("/list", alertRuleH.List)
 
 	// 告警模板管理
 	at := protected.Group("/alert-templates")
-	at.POST("/create", alertH.CreateAlertTemplate)
-	at.POST("/update", alertH.UpdateAlertTemplate)
-	at.POST("/list", alertH.ListAlertTemplates)
+	at.POST("/create", alertTplH.Create)
+	at.POST("/update", alertTplH.Update)
+	at.POST("/list", alertTplH.List)
 }

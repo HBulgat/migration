@@ -59,7 +59,12 @@ func NewMCPHandler(deps Deps) *MCPHandler {
 		toolMap: make(map[string]toolDefinition),
 		resMap:  make(map[string]resourceDefinition),
 	}
-	h.registerAllTools()
+	h.registerTaskTools()
+	h.registerGrayRuleTools()
+	h.registerDiffRuleTools()
+	h.registerRecordTools()
+	h.registerAlertRuleTools()
+	h.registerAlertTemplateTools()
 	h.registerAllResources()
 	return h
 }
