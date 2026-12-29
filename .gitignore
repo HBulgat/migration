@@ -41,9 +41,11 @@ application-local.yml
 /logs/
 .env.local
 .env.server
-/migration-admin/migration-admin-ui/node_modules/
-/migration-admin/migration-admin-ui/dist/
+/migration-admin-ui/node_modules/
+/migration-admin-ui/dist/
+/migration-cli/migration
 .env
+deploy/.env.go
 
 # Performance Test Benchmarking
 /migration-benchmark-app/
@@ -55,6 +57,3 @@ benchmark_schema.sql
 openspec/
 .agent/
 .trae/
-
-### migration-sdk-go ###
-migration-sdk/migration-sdk-go/

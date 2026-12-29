@@ -1,0 +1,21 @@
+server:
+  port: ${DEMO_JAVA_PORT:9002}
+
+spring:
+  application:
+    name: migration.demo.java
+
+migration:
+  config-center-client:
+    enable: true
+    address: ${MIGRATION_SERVER_ADDR:http://127.0.0.1:8080}
+    internal-token: ${MIGRATION_INTERNAL_TOKEN:MIGRATION_DEFAULT_SDK_TOKEN}
+    timeout: 5000
+    cache-enable: true
+    cache-refresh-interval-seconds: 5
+  diff-service-caller:
+    enable: true
+    address: ${MIGRATION_SERVER_ADDR:http://127.0.0.1:8080}
+    internal-token: ${MIGRATION_INTERNAL_TOKEN:MIGRATION_DEFAULT_SDK_TOKEN}
+    timeout: 5000
+    worker-pool-size: 4

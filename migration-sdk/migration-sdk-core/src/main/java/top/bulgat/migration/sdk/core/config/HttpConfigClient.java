@@ -16,6 +16,7 @@ import org.apache.http.entity.ContentType;
 import org.apache.http.entity.StringEntity;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.HttpClients;
+import org.apache.http.impl.conn.PoolingHttpClientConnectionManager;
 import org.apache.http.util.EntityUtils;
 import top.bulgat.common.base.model.Result;
 import top.bulgat.migration.sdk.core.model.GrayConfig;
@@ -43,7 +44,7 @@ public class HttpConfigClient implements ConfigClient {
         this(
                 trimTrailingSlash(properties.getConfigCenterAddress()),
                 createHttpClient(properties.getConfigCenterTimeout()),
-                properties.getDiffServiceInternalToken());
+                properties.getConfigCenterInternalToken());
     }
 
     /**
@@ -197,19 +198,29 @@ public class HttpConfigClient implements ConfigClient {
         throw new IllegalStateException(action + " failed, code=" + code + ", message=" + result.getMessage());
     }
 
+    private static final int DEFAULT_TIMEOUT_MS = 5000;
+    private static final int DEFAULT_MAX_CONNECTIONS = 100;
+    private static final int DEFAULT_MAX_PER_ROUTE = 50;
+
     /**
-     * 创建统一超时配置的 HTTP 客户端。
+     * 创建统一超时与连接池配置的 HTTP 客户端。
      *
      * @param timeout 超时时间（毫秒）
      * @return HTTP 客户端
      */
-    private static CloseableHttpClient createHttpClient(int timeout) {
+    private static CloseableHttpClient createHttpClient(Integer timeout) {
+        int safeTimeout = (timeout == null || timeout <= 0) ? DEFAULT_TIMEOUT_MS : timeout;
+        PoolingHttpClientConnectionManager cm = new PoolingHttpClientConnectionManager();
+        cm.setMaxTotal(DEFAULT_MAX_CONNECTIONS);
+        cm.setDefaultMaxPerRoute(DEFAULT_MAX_PER_ROUTE);
+
         RequestConfig requestConfig = RequestConfig.custom()
-                .setConnectTimeout(timeout)
-                .setConnectionRequestTimeout(timeout)
-                .setSocketTimeout(timeout)
+                .setConnectTimeout(safeTimeout)
+                .setConnectionRequestTimeout(safeTimeout)
+                .setSocketTimeout(safeTimeout)
                 .build();
         return HttpClients.custom()
+                .setConnectionManager(cm)
                 .setDefaultRequestConfig(requestConfig)
                 .build();
     }

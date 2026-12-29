@@ -1,0 +1,56 @@
+version: 2
+
+project_name: migration
+
+before:
+  hooks:
+    - go mod tidy
+    - go test -race ./...
+
+builds:
+  - id: migration
+    main: .
+    binary: migration
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w
+      - -X github.com/HBulgat/migration-cli/cmd.Version={{.Version}}
+      - -X github.com/HBulgat/migration-cli/cmd.Commit={{.ShortCommit}}
+      - -X github.com/HBulgat/migration-cli/cmd.Date={{.Date}}
+
+archives:
+  - id: default
+    name_template: "migration_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+
+checksum:
+  name_template: "checksums.txt"
+
+release:
+  github:
+    owner: HBulgat
+    name: migration
+
+# 如需自动发布到 Homebrew Tap，取消下面注释并在 GitHub Secrets 配置 HOMEBREW_TAP_GITHUB_TOKEN：
+# brews:
+#   - name: migration
+#     repository:
+#       owner: HBulgat
+#       name: homebrew-tap
+#       token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+#     homepage: https://github.com/HBulgat/migration
+#     description: "CLI for managing the Migration platform"
+#     install: |
+#       bin.install "migration"
+#     test: |
+#       system "#{bin}/migration", "version"

@@ -1,5 +1,7 @@
 package top.bulgat.migration.sdk.starter.config;
 
+import java.util.List;
+import java.util.Objects;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -10,6 +12,9 @@ import top.bulgat.migration.sdk.core.config.HttpConfigClient;
 import top.bulgat.migration.sdk.core.config.MigrationSdkProperties;
 import top.bulgat.migration.sdk.core.diff.DisruptorDiffServiceCaller;
 import top.bulgat.migration.sdk.core.gray.DefaultGrayMatcher;
+import top.bulgat.migration.sdk.core.model.GrayConfig;
+import top.bulgat.migration.sdk.core.model.MigrationConfig;
+import top.bulgat.migration.sdk.core.model.MigrationTaskStatus;
 import top.bulgat.migration.sdk.core.spi.ConfigClient;
 import top.bulgat.migration.sdk.core.spi.DiffServiceCaller;
 import top.bulgat.migration.sdk.core.spi.GrayMatcher;
@@ -17,16 +22,11 @@ import top.bulgat.migration.sdk.core.strategy.MigrationStrategyRegistry;
 import top.bulgat.migration.sdk.starter.aop.MigrationAnnotationAdvisor;
 import top.bulgat.migration.sdk.starter.aop.MigrationInterceptor;
 
-import java.util.Objects;
-
 /**
  * 迁移 Starter 自动装配。
  */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties({MigrationProperties.class,
-        MigrationProperties.DiffServiceCallerProperties.class,
-        MigrationProperties.ConfigCenterClientProperties.class
-})
+@EnableConfigurationProperties(MigrationProperties.class)
 @ConditionalOnProperty(prefix = "migration", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class MigrationAutoConfiguration {
 
@@ -37,9 +37,25 @@ public class MigrationAutoConfiguration {
     @ConditionalOnMissingBean
     public ConfigClient configClient(MigrationProperties properties) {
         MigrationSdkProperties sdkProperties = properties.toSdkProperties();
+        if (Boolean.FALSE.equals(sdkProperties.getConfigCenterEnable())) {
+            return new ConfigClient() {
+                @Override
+                public MigrationConfig getMigrationConfig(String migrationKey) {
+                    return MigrationConfig.builder()
+                            .migrationKey(migrationKey)
+                            .status(MigrationTaskStatus.OLD.getCode())
+                            .build();
+                }
+
+                @Override
+                public List<GrayConfig> getGrayRules(String migrationKey) {
+                    return List.of();
+                }
+            };
+        }
         ConfigClient configClient = new HttpConfigClient(sdkProperties);
-        if (Objects.equals(Boolean.TRUE,sdkProperties.getConfigCenterCacheEnable())){
-            return new CachedConfigClient(configClient,sdkProperties.getConfigCenterCacheRefreshIntervalSeconds());
+        if (Objects.equals(Boolean.TRUE, sdkProperties.getConfigCenterCacheEnable())) {
+            return new CachedConfigClient(configClient, sdkProperties.getConfigCenterCacheRefreshIntervalSeconds());
         }
         return configClient;
     }
@@ -50,7 +66,11 @@ public class MigrationAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public DiffServiceCaller diffServiceCaller(MigrationProperties properties) {
-        return new DisruptorDiffServiceCaller(properties.toSdkProperties());
+        MigrationSdkProperties sdkProperties = properties.toSdkProperties();
+        if (Boolean.FALSE.equals(sdkProperties.getDiffServiceEnable())) {
+            return request -> { };
+        }
+        return new DisruptorDiffServiceCaller(sdkProperties);
     }
 
     /**

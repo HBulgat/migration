@@ -29,16 +29,12 @@ public class GoLiveAllStrategy extends AbstractMigrationStrategy {
     public <T> T execute(MigrationExecutionContext<T> context) {
         Map<String, Object> grayParam = context.buildParam();
 
-        // 并发调用，主线程执行新接口，辅助接口在后台跑
-        ConcurrentInvocationResult<T> result = invokeNewMainOldAsync(context, grayParam);
+        ConcurrentInvocationResult<T> result = invokeNewMainOldAsync(context, grayParam, false);
 
-        // 如果新接口执行成功，直接返回（后台在异步处理对比）
         if (result.newResult().isSuccess()) {
             return result.newResult().value();
         }
 
-        // 发生异常时，如果是默认的降级逻辑且需要旧接口结果同步兜底
-        // 这里采用重新调用旧接口的方式，保证主线程工具方法内零阻塞
-        return executeFallback(context, result.newResult().error());
+        return executeFallbackAfterNewFailedWithAsyncOld(context, result);
     }
 }

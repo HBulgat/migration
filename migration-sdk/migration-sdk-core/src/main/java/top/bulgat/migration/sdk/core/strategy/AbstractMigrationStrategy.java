@@ -46,24 +46,29 @@ public abstract class AbstractMigrationStrategy implements MigrationStrategy {
      * @param <T>            返回值类型
      * @return 仅包含旧接口调用结果的 ConcurrentInvocationResult
      */
-    protected <T> ConcurrentInvocationResult<T> invokeOldMainNewAsync(MigrationExecutionContext<T> context, Map<String, Object> grayParam) {
+    protected <T> ConcurrentInvocationResult<T> invokeOldMainNewAsync(
+            MigrationExecutionContext<T> context,
+            Map<String, Object> grayParam) {
+        return invokeOldMainNewAsync(context, grayParam, false);
+    }
+
+    protected <T> ConcurrentInvocationResult<T> invokeOldMainNewAsync(
+            MigrationExecutionContext<T> context,
+            Map<String, Object> grayParam,
+            boolean grayHit) {
         String traceId = ThreadContext.getTraceId();
         Object[] args = context.getArgs() == null ? new Object[0] : context.getArgs();
 
-        // 用于后台线程获取主线程结果的 Future
         CompletableFuture<InvocationResult<T>> oldResultFuture = new CompletableFuture<>();
 
-        // 异步执行：新接口 + 等待旧接口 + 上报 Diff
         try {
             CompletableFuture.runAsync(() -> {
                 try {
                     ThreadContext.setTraceId(traceId);
-                    // 执行新接口
                     InvocationResult<T> newResult = invokeSafely(context.getNewMethod(), args);
-                    // 阻塞后台线程等待主线程执行完（带超时保护，防止死锁）
                     InvocationResult<T> oldResult = oldResultFuture.get(5, java.util.concurrent.TimeUnit.SECONDS);
-                    // 后台上报
-                    sendDiffAsync(context, oldResult, newResult, grayParam, true, false);
+                    boolean fallbackTriggered = oldResult != null && !oldResult.isSuccess();
+                    sendDiffAsync(context, oldResult, newResult, grayParam, grayHit, fallbackTriggered);
                 } catch (Exception ex) {
                     log.warn("background diff task failed, migrationKey={}", context.getMigrationKey(), ex);
                 } finally {
@@ -71,60 +76,58 @@ public abstract class AbstractMigrationStrategy implements MigrationStrategy {
                 }
             }, context.getExecutorService());
         } catch (RejectedExecutionException e) {
-            log.warn("[Migration-SDK] Background task rejected for migrationKey={}, executing synchronously.", context.getMigrationKey());
+            log.warn("[Migration-SDK] Background task rejected for migrationKey={}, skipping async diff.",
+                    context.getMigrationKey());
         }
 
-        // 主线程同步执行旧接口
         InvocationResult<T> oldResult = null;
         try {
             oldResult = invokeSafely(context.getOldMethod(), args);
         } finally {
-            // 无论成功失败，都必须 complete future，让后台线程继续
             oldResultFuture.complete(oldResult);
         }
 
-        // 立即返回结果给业务主流程，绝不等待
-        return new ConcurrentInvocationResult<>(oldResult, null);
+        return new ConcurrentInvocationResult<>(oldResult, null, null);
     }
 
-    /**
-     * 在调用线程（主线程）执行新接口，在异步线程执行旧接口进行 Diff。
-     * 遵循主线程零阻塞原则，正常情况下返回新接口结果。
-     *
-     * @param context        执行上下文
-     * @param grayParam 灰度参数
-     * @param <T>            返回值类型
-     * @return 仅包含新接口调用结果的 ConcurrentInvocationResult
-     */
-    protected <T> ConcurrentInvocationResult<T> invokeNewMainOldAsync(MigrationExecutionContext<T> context, Map<String, Object> grayParam) {
+    protected <T> ConcurrentInvocationResult<T> invokeNewMainOldAsync(
+            MigrationExecutionContext<T> context,
+            Map<String, Object> grayParam) {
+        return invokeNewMainOldAsync(context, grayParam, false);
+    }
+
+    protected <T> ConcurrentInvocationResult<T> invokeNewMainOldAsync(
+            MigrationExecutionContext<T> context,
+            Map<String, Object> grayParam,
+            boolean grayHit) {
         String traceId = ThreadContext.getTraceId();
         Object[] args = context.getArgs() == null ? new Object[0] : context.getArgs();
 
-        // 用于后台线程获取主线程结果的 Future
         CompletableFuture<InvocationResult<T>> newResultFuture = new CompletableFuture<>();
+        CompletableFuture<InvocationResult<T>> oldResultFuture = new CompletableFuture<>();
 
-        // 异步执行：旧接口 + 等待新接口 + 上报 Diff
         try {
             CompletableFuture.runAsync(() -> {
                 try {
                     ThreadContext.setTraceId(traceId);
-                    // 执行旧接口
                     InvocationResult<T> oldResult = invokeSafely(context.getOldMethod(), args);
-                    // 阻塞后台线程等待主线程执行完（带超时保护）
+                    oldResultFuture.complete(oldResult);
                     InvocationResult<T> newResult = newResultFuture.get(5, java.util.concurrent.TimeUnit.SECONDS);
-                    // 后台上报
-                    sendDiffAsync(context, oldResult, newResult, grayParam, true, false);
+                    boolean fallbackTriggered = newResult != null && !newResult.isSuccess();
+                    sendDiffAsync(context, oldResult, newResult, grayParam, grayHit, fallbackTriggered);
                 } catch (Exception ex) {
+                    oldResultFuture.completeExceptionally(ex);
                     log.warn("background diff task failed, migrationKey={}", context.getMigrationKey(), ex);
                 } finally {
                     ThreadContext.clear();
                 }
             }, context.getExecutorService());
         } catch (RejectedExecutionException e) {
-            log.warn("[Migration-SDK] Background task rejected for migrationKey={}, executing synchronously.", context.getMigrationKey());
+            oldResultFuture.completeExceptionally(e);
+            log.warn("[Migration-SDK] Background task rejected for migrationKey={}, skipping async diff.",
+                    context.getMigrationKey());
         }
 
-        // 主线程同步执行新接口
         InvocationResult<T> newResult = null;
         try {
             newResult = invokeSafely(context.getNewMethod(), args);
@@ -132,8 +135,34 @@ public abstract class AbstractMigrationStrategy implements MigrationStrategy {
             newResultFuture.complete(newResult);
         }
 
-        // 立即返回新接口结果
-        return new ConcurrentInvocationResult<>(null, newResult);
+        return new ConcurrentInvocationResult<>(null, newResult, oldResultFuture);
+    }
+
+    /**
+     * 当新为主 + 旧异步阶段新接口失败时，若为默认降级则复用后台已发起的旧接口结果，避免重复调用旧接口。
+     */
+    protected <T> T executeFallbackAfterNewFailedWithAsyncOld(
+            MigrationExecutionContext<T> context,
+            ConcurrentInvocationResult<T> concurrentResult) {
+        Exception newError = concurrentResult.newResult().error();
+        if (context.isDefaultOldFallback() && concurrentResult.oldResultFuture() != null) {
+            try {
+                InvocationResult<T> oldResult = concurrentResult.oldResultFuture()
+                        .get(5, java.util.concurrent.TimeUnit.SECONDS);
+                if (oldResult != null) {
+                    if (oldResult.isSuccess()) {
+                        return oldResult.value();
+                    }
+                    throw new OldInvocationFailedException(oldResult.error());
+                }
+            } catch (OldInvocationFailedException ex) {
+                throw ex;
+            } catch (Exception ex) {
+                log.warn("await async old result for fallback failed, falling back to direct invocation, migrationKey={}",
+                        context.getMigrationKey(), ex);
+            }
+        }
+        return executeFallback(context, newError);
     }
 
     /**
@@ -145,7 +174,11 @@ public abstract class AbstractMigrationStrategy implements MigrationStrategy {
      * @return 降级处理结果
      */
     protected <T> T executeFallback(MigrationExecutionContext<T> context, Exception ex) {
-        return context.getFallbackMethod().apply(context.getArgs(), ex);
+        try {
+            return context.getFallbackMethod().apply(context.getArgs(), ex);
+        } catch (RuntimeException fallbackEx) {
+            throw new FallbackExecutionException(fallbackEx);
+        }
     }
 
     /**
@@ -189,14 +222,23 @@ public abstract class AbstractMigrationStrategy implements MigrationStrategy {
             Object rawOld = oldResult.isSuccess() ? oldResult.value() : null;
             Object rawNew = newResult.isSuccess() ? newResult.value() : null;
 
-            DiffPostProcessor.ProcessedResult processed = context.getPostProcessor()
-                    .process(context.getMigrationKey(), rawOld, rawNew);
+            Object processedOld = rawOld;
+            Object processedNew = rawNew;
+            DiffPostProcessor postProcessor = context.getPostProcessor();
+            if (postProcessor != null) {
+                DiffPostProcessor.ProcessedResult processed = postProcessor
+                        .process(context.getMigrationKey(), rawOld, rawNew);
+                if (processed != null) {
+                    processedOld = processed.processedOld();
+                    processedNew = processed.processedNew();
+                }
+            }
 
             context.getDiffServiceCaller().executeDiffAsync(DiffRequest.builder()
                     .migrationKey(context.getMigrationKey())
                     .traceId(ThreadContext.getTraceId())
-                    .oldJson(oldResult.isSuccess() ? JSON.toJSONString(processed.processedOld()) : null)
-                    .newJson(newResult.isSuccess() ? JSON.toJSONString(processed.processedNew()) : null)
+                    .oldJson(oldResult.isSuccess() ? JSON.toJSONString(processedOld) : null)
+                    .newJson(newResult.isSuccess() ? JSON.toJSONString(processedNew) : null)
                     .oldCostTimeMs((int) oldResult.costTimeMs())
                     .newCostTimeMs((int) newResult.costTimeMs())
                     .grayParam(JSON.toJSONString(grayParam))
@@ -234,6 +276,22 @@ public abstract class AbstractMigrationStrategy implements MigrationStrategy {
      * @param newResult 新接口结果
      * @param <T>       返回值类型
      */
-    protected record ConcurrentInvocationResult<T>(InvocationResult<T> oldResult, InvocationResult<T> newResult) {
+    protected record ConcurrentInvocationResult<T>(
+            InvocationResult<T> oldResult,
+            InvocationResult<T> newResult,
+            CompletableFuture<InvocationResult<T>> oldResultFuture) {
+    }
+
+    /**
+     * 标记异常已由降级逻辑抛出，防止外层 catch 重复调用 fallbackMethod。
+     */
+    public static final class FallbackExecutionException extends RuntimeException {
+        public FallbackExecutionException(RuntimeException cause) {
+            super(cause);
+        }
+
+        public RuntimeException unwrap() {
+            return (RuntimeException) getCause();
+        }
     }
 }

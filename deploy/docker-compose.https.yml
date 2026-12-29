@@ -1,0 +1,42 @@
+# 远程服务器 HTTPS 部署叠加配置（Caddy 自动 Let's Encrypt 证书 + DuckDNS 自动更新）
+# 用法：docker compose -f deploy/docker-compose.go.yml -f deploy/docker-compose.https.yml up -d --build
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: migration-caddy
+    env_file:
+      - .env.go
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      - MIGRATION_DOMAIN=${MIGRATION_DOMAIN:-migration.duckdns.org}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      migration-server:
+        condition: service_healthy
+      migration-admin-ui:
+        condition: service_started
+    restart: unless-stopped
+
+  duckdns:
+    image: lscr.io/linuxserver/duckdns:latest
+    container_name: migration-duckdns
+    env_file:
+      - .env.go
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Asia/Shanghai
+      - SUBDOMAINS=${DUCKDNS_SUBDOMAIN:-migration}
+      - TOKEN=${DUCKDNS_TOKEN}
+      - UPDATE_IP=ipv4
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

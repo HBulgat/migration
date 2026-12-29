@@ -49,6 +49,7 @@ public class MigrationInterceptor implements MethodInterceptor, ApplicationConte
     private final MigrationStrategyRegistry strategyRegistry;
     private final MigrationProperties migrationProperties;
     private final Map<String, ExecutorService> executorCache = new ConcurrentHashMap<>();
+    private final Map<Method, CachedMigrationMeta> metadataCache = new ConcurrentHashMap<>();
 
     private ApplicationContext applicationContext;
 
@@ -73,18 +74,46 @@ public class MigrationInterceptor implements MethodInterceptor, ApplicationConte
      */
     @Override
     public Object invoke(MethodInvocation invocation) throws Throwable {
-        Method entryMethod = invocation.getMethod();
-        Migration migration = AnnotationUtils.findAnnotation(entryMethod, Migration.class);
-        if (migration == null) {
-            return invocation.proceed();
-        }
-
         Object target = invocation.getThis();
-        Object[] args = invocation.getArguments();
         if (target == null) {
             return invocation.proceed();
         }
 
+        Method entryMethod = invocation.getMethod();
+        Class<?> targetClass = AopUtils.getTargetClass(target);
+        Method specificMethod = AopUtils.getMostSpecificMethod(entryMethod, targetClass);
+
+        Migration migration = AnnotationUtils.findAnnotation(specificMethod, Migration.class);
+        if (migration == null) {
+            migration = AnnotationUtils.findAnnotation(entryMethod, Migration.class);
+        }
+        if (migration == null) {
+            return invocation.proceed();
+        }
+
+        Object[] args = invocation.getArguments();
+        final Migration resolvedMigration = migration;
+        CachedMigrationMeta meta = metadataCache.computeIfAbsent(
+                specificMethod,
+                m -> buildMigrationMeta(target, specificMethod, resolvedMigration));
+
+        Object oldTarget = meta.oldMethod().fixedTarget() != null ? meta.oldMethod().fixedTarget() : target;
+        Object newTarget = meta.newMethod().fixedTarget() != null ? meta.newMethod().fixedTarget() : target;
+
+        Function<Object[], Object> oldInvoker = invokeFunction(oldTarget, meta.oldMethod().method());
+        Function<Object[], Object> newInvoker = invokeFunction(newTarget, meta.newMethod().method());
+        BiFunction<Object[], Exception, Object> fallbackInvoker = meta.fallbackMethod() == null
+                ? null
+                : invokeFallbackFunction(
+                        meta.fallbackMethod().fixedTarget() != null ? meta.fallbackMethod().fixedTarget() : target,
+                        meta.fallbackMethod().method(),
+                        specificMethod.getParameterCount());
+
+        return meta.client().wrap(oldInvoker, newInvoker, fallbackInvoker, meta.paramHandler(), meta.postProcessor())
+                .apply(args);
+    }
+
+    private CachedMigrationMeta buildMigrationMeta(Object target, Method entryMethod, Migration migration) {
         ResolvedMethod oldMethod = resolveTargetMethod(
                 target,
                 migration.oldMethod(),
@@ -113,13 +142,7 @@ public class MigrationInterceptor implements MethodInterceptor, ApplicationConte
                 strategyRegistry,
                 executorService);
 
-        Function<Object[], Object> oldInvoker = invokeFunction(oldMethod.target(), oldMethod.method());
-        Function<Object[], Object> newInvoker = invokeFunction(newMethod.target(), newMethod.method());
-        BiFunction<Object[], Exception, Object> fallbackInvoker = fallbackMethod == null
-                ? null
-                : invokeFallbackFunction(fallbackMethod.target(), fallbackMethod.method(), entryMethod.getParameterCount());
-
-        return client.wrap(oldInvoker, newInvoker, fallbackInvoker, paramHandler, postProcessor).apply(args);
+        return new CachedMigrationMeta(oldMethod, newMethod, fallbackMethod, paramHandler, postProcessor, client);
     }
 
     /**
@@ -197,7 +220,8 @@ public class MigrationInterceptor implements MethodInterceptor, ApplicationConte
         Class<?> actualTargetClass = AopUtils.getTargetClass(defaultTarget);
         if (splitIndex < 0) {
             Method method = resolveMethod(actualTargetClass, descriptor, entryTypes, fallbackMethod);
-            return new ResolvedMethod(defaultTarget, method);
+            ReflectionUtils.makeAccessible(method);
+            return new ResolvedMethod(null, method);
         }
 
         if (splitIndex == 0 || splitIndex == descriptor.length() - 1) {
@@ -222,6 +246,7 @@ public class MigrationInterceptor implements MethodInterceptor, ApplicationConte
 
         Class<?> beanClass = AopUtils.getTargetClass(bean);
         Method method = resolveMethod(beanClass, methodName, entryTypes, fallbackMethod);
+        ReflectionUtils.makeAccessible(method);
         return new ResolvedMethod(bean, method);
     }
 
@@ -387,6 +412,15 @@ public class MigrationInterceptor implements MethodInterceptor, ApplicationConte
         }
     }
 
-    private record ResolvedMethod(Object target, Method method) {
+    private record ResolvedMethod(Object fixedTarget, Method method) {
+    }
+
+    private record CachedMigrationMeta(
+            ResolvedMethod oldMethod,
+            ResolvedMethod newMethod,
+            ResolvedMethod fallbackMethod,
+            ParamHandler paramHandler,
+            DiffPostProcessor postProcessor,
+            MigrationClient client) {
     }
 }

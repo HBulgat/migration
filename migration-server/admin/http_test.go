@@ -1,0 +1,120 @@
+package admin_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/HBulgat/migration-server/admin"
+	"github.com/HBulgat/migration-server/diff"
+	"github.com/HBulgat/migration-server/model"
+	"github.com/HBulgat/migration-server/store/configstore"
+	"github.com/HBulgat/migration-server/store/recordstore"
+	"github.com/gin-gonic/gin"
+)
+
+func setupAdminRouter(t *testing.T) *gin.Engine {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+
+	cfgStore := configstore.NewCachedStore(configstore.NewMemoryStore(), 10*time.Second)
+	recStore := recordstore.NewMemoryStore()
+	eng, err := diff.NewEngine()
+	if err != nil {
+		t.Fatalf("NewEngine failed: %v", err)
+	}
+
+	r := gin.New()
+	admin.RegisterHTTP(r, admin.Deps{
+		ConfigStore: cfgStore,
+		RecordStore: recStore,
+		DiffEngine:  eng,
+		Auth: admin.AuthConfig{
+			Username:      "admin",
+			Password:      "secret123",
+			DisplayName:   "System Admin",
+			JWTSecret:     "0123456789abcdef0123456789abcdef",
+			JWTExpiration: time.Hour,
+		},
+	})
+	return r
+}
+
+func TestAdminAPI_AuthTaskAndCELValidation(t *testing.T) {
+	r := setupAdminRouter(t)
+
+	// 1. Unauthenticated request returns HTTP 200 with code 401
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/migration_task/list_all", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected HTTP 200, got %d", w.Code)
+	}
+	var unauth model.Result[any]
+	_ = json.Unmarshal(w.Body.Bytes(), &unauth)
+	if unauth.Code != model.CodeUnauthorized {
+		t.Fatalf("expected code %d, got %d", model.CodeUnauthorized, unauth.Code)
+	}
+
+	// 2. Login returns JWT token
+	loginReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewBufferString(`{"username":"admin","password":"secret123"}`))
+	loginReq.Header.Set("Content-Type", "application/json")
+	lw := httptest.NewRecorder()
+	r.ServeHTTP(lw, loginReq)
+
+	var loginResp model.Result[struct {
+		Token string `json:"token"`
+	}]
+	if err := json.Unmarshal(lw.Body.Bytes(), &loginResp); err != nil {
+		t.Fatalf("unmarshal login response failed: %v", err)
+	}
+	if loginResp.Code != model.CodeSuccess || loginResp.Data.Token == "" {
+		t.Fatalf("unexpected login response: %+v", loginResp)
+	}
+	bearer := "Bearer " + loginResp.Data.Token
+
+	// 3. Create migration task and update status
+	createReq := httptest.NewRequest(http.MethodPost, "/api/v1/migration_task/create", bytes.NewBufferString(`{"migration_key":"order-query","description":"orders"}`))
+	createReq.Header.Set("Content-Type", "application/json")
+	createReq.Header.Set("Authorization", bearer)
+	cw := httptest.NewRecorder()
+	r.ServeHTTP(cw, createReq)
+	var createResp model.Result[any]
+	_ = json.Unmarshal(cw.Body.Bytes(), &createResp)
+	if createResp.Code != model.CodeSuccess {
+		t.Fatalf("expected create success, got %+v", createResp)
+	}
+
+	statusReq := httptest.NewRequest(http.MethodPost, "/api/v1/migration_task/update_status", bytes.NewBufferString(`{"migration_key":"order-query","status":3}`))
+	statusReq.Header.Set("Content-Type", "application/json")
+	statusReq.Header.Set("Authorization", bearer)
+	sw := httptest.NewRecorder()
+	r.ServeHTTP(sw, statusReq)
+	var statusResp model.Result[any]
+	_ = json.Unmarshal(sw.Body.Bytes(), &statusResp)
+	if statusResp.Code != model.CodeSuccess {
+		t.Fatalf("expected update_status success, got %+v", statusResp)
+	}
+
+	// 4. Creating a SCRIPT diff rule with invalid CEL expression is rejected
+	badRuleReq := httptest.NewRequest(http.MethodPost, "/api/v1/diff_rule/create", bytes.NewBufferString(`{
+		"migration_key":"order-query",
+		"rule_type":"SCRIPT",
+		"field_path":"*",
+		"rule_value":"not valid(((",
+		"enable":true,
+		"weight":10
+	}`))
+	badRuleReq.Header.Set("Content-Type", "application/json")
+	badRuleReq.Header.Set("Authorization", bearer)
+	bw := httptest.NewRecorder()
+	r.ServeHTTP(bw, badRuleReq)
+	var badRuleResp model.Result[any]
+	_ = json.Unmarshal(bw.Body.Bytes(), &badRuleResp)
+	if badRuleResp.Code == model.CodeSuccess {
+		t.Fatalf("expected invalid CEL rule to be rejected, got %+v", badRuleResp)
+	}
+}

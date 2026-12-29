@@ -1,0 +1,26 @@
+{$MIGRATION_DOMAIN:migration.duckdns.org} {
+	encode zstd gzip
+
+	# Admin API, SDK internal API, Diff API
+	handle /api/* {
+		reverse_proxy migration-server:8080
+	}
+
+	# Remote Streamable HTTP MCP endpoint
+	handle /mcp* {
+		reverse_proxy migration-server:8080
+	}
+
+	# Health checks
+	handle /healthz {
+		reverse_proxy migration-server:8080
+	}
+	handle /readyz {
+		reverse_proxy migration-server:8080
+	}
+
+	# React Admin UI (SPA)
+	handle {
+		reverse_proxy migration-admin-ui:80
+	}
+}

@@ -23,10 +23,12 @@ import top.bulgat.migration.sdk.core.model.MigrationTaskStatus;
 import top.bulgat.migration.sdk.core.spi.ConfigClient;
 import top.bulgat.migration.sdk.core.spi.DiffServiceCaller;
 import top.bulgat.migration.sdk.core.spi.GrayMatcher;
+import top.bulgat.migration.sdk.core.strategy.AbstractMigrationStrategy;
 import top.bulgat.migration.sdk.core.strategy.MigrationExecutionContext;
 import top.bulgat.migration.sdk.core.strategy.MigrationStrategy;
 import top.bulgat.migration.sdk.core.strategy.MigrationStrategyRegistry;
 import top.bulgat.migration.sdk.core.support.DefaultOldFallback;
+import top.bulgat.migration.sdk.core.support.OldInvocationFailedException;
 
 /**
  * 迁移客户端：根据迁移状态在新旧逻辑之间进行路由。
@@ -221,8 +223,18 @@ public class MigrationClient implements AutoCloseable {
 
             // 执行迁移策略
             return strategy.execute(context);
+        } catch (AbstractMigrationStrategy.FallbackExecutionException ex) {
+            // 降级方法自身抛出的异常直接透传，避免外层二次调用 fallbackMethod
+            throw ex.unwrap();
+        } catch (OldInvocationFailedException ex) {
+            // 旧接口已失败且使用默认降级，避免重复调用旧接口
+            Throwable cause = ex.getCause();
+            if (cause instanceof RuntimeException runtimeEx) {
+                throw runtimeEx;
+            }
+            throw ex;
         } catch (Exception ex) {
-            // 发生异常时，均走降级方法
+            // 发生其他未预期异常时，走降级方法
             return fallbackMethod.apply(args, ex);
         }
     }

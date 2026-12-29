@@ -1,18 +1,20 @@
 package top.bulgat.migration.sdk.starter.config;
 
-import org.springframework.lang.NonNull;
+import java.util.HashSet;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.config.BeanDefinition;
+import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationListener;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.event.ContextRefreshedEvent;
 import org.springframework.core.annotation.AnnotationUtils;
+import org.springframework.lang.NonNull;
 import org.springframework.util.ReflectionUtils;
 import top.bulgat.migration.sdk.core.spi.ConfigClient;
 import top.bulgat.migration.sdk.starter.annotation.Migration;
-
-import java.util.HashSet;
-import java.util.Set;
 
 /**
  * 迁移配置预热器。
@@ -38,21 +40,32 @@ public class MigrationPreWarmer implements ApplicationListener<ContextRefreshedE
         }
 
         log.info("[Migration-SDK] Starting migration configuration pre-warming...");
-        
+
         Set<String> keys = new HashSet<>();
         String[] beanNames = applicationContext.getBeanDefinitionNames();
+        ConfigurableListableBeanFactory beanFactory = applicationContext instanceof ConfigurableApplicationContext cac
+                ? cac.getBeanFactory()
+                : null;
 
         for (String beanName : beanNames) {
-            if (beanName == null) continue;
-            Object bean = null;
-            try {
-                bean = applicationContext.getBean(beanName);
-            } catch (Exception e) {
-                // 部分 Bean 可能无法实例化，忽略
+            if (beanName == null) {
                 continue;
             }
-
-            Class<?> targetClass = bean.getClass();
+            if (beanFactory != null && beanFactory.containsBeanDefinition(beanName)) {
+                BeanDefinition bd = beanFactory.getBeanDefinition(beanName);
+                if (bd.isAbstract() || bd.isLazyInit() || !bd.isSingleton()) {
+                    continue;
+                }
+            }
+            Class<?> targetClass;
+            try {
+                targetClass = applicationContext.getType(beanName, false);
+            } catch (Exception e) {
+                continue;
+            }
+            if (targetClass == null) {
+                continue;
+            }
             ReflectionUtils.doWithMethods(targetClass, method -> {
                 Migration migration = AnnotationUtils.findAnnotation(method, Migration.class);
                 if (migration != null) {

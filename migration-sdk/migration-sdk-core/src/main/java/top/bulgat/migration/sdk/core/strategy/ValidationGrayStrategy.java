@@ -34,7 +34,7 @@ public class ValidationGrayStrategy extends AbstractMigrationStrategy {
 
         // 如果命中灰度，并发执行并异步发送Diff对比；否则仅执行旧接口
         if (hitGray) {
-            ConcurrentInvocationResult<T> result = invokeOldMainNewAsync(context, grayParam);
+            ConcurrentInvocationResult<T> result = invokeOldMainNewAsync(context, grayParam, true);
             if (result.oldResult().isSuccess()) {
                 return result.oldResult().value();
             }

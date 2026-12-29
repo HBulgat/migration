@@ -1,17 +1,19 @@
 package top.bulgat.migration.sdk.core.gray;
 
 import com.alibaba.fastjson2.JSONArray;
-import java.util.Collections;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.burt.jmespath.Expression;
 import io.burt.jmespath.JmesPath;
 import io.burt.jmespath.jackson.JacksonRuntime;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import top.bulgat.migration.sdk.core.model.GrayConfig;
 import top.bulgat.migration.sdk.core.model.GrayRuleType;
 import top.bulgat.migration.sdk.core.spi.GrayMatcher;
@@ -22,13 +24,27 @@ import top.bulgat.migration.sdk.core.spi.GrayMatcher;
 public class DefaultGrayMatcher implements GrayMatcher {
 
     private static final Logger log = LoggerFactory.getLogger(DefaultGrayMatcher.class);
+    private static final int MAX_CACHE_SIZE = 512;
     private static final JmesPath<JsonNode> PARSER = new JacksonRuntime();
-    private static final Map<String, Expression<JsonNode>> EXPRESSION_CACHE = new ConcurrentHashMap<>();
-    private static final Map<String, JSONArray> JSON_ARRAY_CACHE = new ConcurrentHashMap<>();
+    private static final Map<String, Expression<JsonNode>> EXPRESSION_CACHE = Collections.synchronizedMap(
+            new LinkedHashMap<>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Expression<JsonNode>> eldest) {
+                    return size() > MAX_CACHE_SIZE;
+                }
+            });
+    private static final Map<String, Set<String>> COLLECTION_CACHE = Collections.synchronizedMap(
+            new LinkedHashMap<>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Set<String>> eldest) {
+                    return size() > MAX_CACHE_SIZE;
+                }
+            });
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     /**
-     * 按顺序评估灰度规则，并在首次命中时返回结果。
+     * 评估所有启用的灰度规则：黑名单优先否决，其余正向规则（白名单/表达式/百分比）任一命中即返回 true；
+     * 若仅配置了黑名单规则且未命中黑名单，则返回 true。
      *
      * @param rules  灰度规则
      * @param params 灰度参数
@@ -40,11 +56,12 @@ public class DefaultGrayMatcher implements GrayMatcher {
             return false;
         }
 
-        List<GrayConfig> sortedRules = new java.util.ArrayList<>(rules);
-
         Map<String, Object> safeParams = params == null ? Collections.emptyMap() : params;
+        boolean hasBlacklistRule = false;
+        boolean hasPositiveRule = false;
+        boolean positiveMatched = false;
 
-        for (GrayConfig rule : sortedRules) {
+        for (GrayConfig rule : rules) {
             if (rule == null || !Boolean.TRUE.equals(rule.getEnable())) {
                 continue;
             }
@@ -56,20 +73,35 @@ public class DefaultGrayMatcher implements GrayMatcher {
                 continue;
             }
 
-            switch (type) {
-                case PERCENTAGE:
-                    return matchPercentage(rule.getRuleValue(), safeParams);
-                case BLACKLIST:
-                    return !matchCollection(rule.getRuleValue(), safeParams);
-                case WHITELIST:
-                    return matchCollection(rule.getRuleValue(), safeParams);
-                case EXPRESSION:
-                    return matchExpression(rule.getRuleValue(), safeParams);
-                default:
-                    break;
+            if (type == GrayRuleType.BLACKLIST) {
+                hasBlacklistRule = true;
+                if (matchCollection(rule.getRuleValue(), safeParams)) {
+                    return false;
+                }
+                continue;
+            }
+
+            hasPositiveRule = true;
+            if (!positiveMatched) {
+                switch (type) {
+                    case PERCENTAGE:
+                        positiveMatched = matchPercentage(rule.getRuleValue(), safeParams);
+                        break;
+                    case WHITELIST:
+                        positiveMatched = matchCollection(rule.getRuleValue(), safeParams);
+                        break;
+                    case EXPRESSION:
+                        positiveMatched = matchExpression(rule.getRuleValue(), safeParams);
+                        break;
+                    default:
+                        break;
+                }
             }
         }
-        return false;
+        if (hasPositiveRule) {
+            return positiveMatched;
+        }
+        return hasBlacklistRule;
     }
 
     /**
@@ -95,28 +127,48 @@ public class DefaultGrayMatcher implements GrayMatcher {
         }
 
         String subject = extractSubject(params);
-        int bucket = Math.abs(subject.hashCode()) % 100;
+        int bucket = Math.floorMod(subject.hashCode(), 100);
         return bucket < percentage;
     }
 
     /**
-     * 匹配由 JSON 数组表示的白名单或黑名单规则。
+     * 匹配由 JSON 数组表示的白名单或黑名单规则（同时兼容字符串与数字元素）。
      *
      * @param ruleValue JSON 数组文本
      * @param params    灰度参数
      * @return 主体存在于集合中时返回 true
      */
     private boolean matchCollection(String ruleValue, Map<String, Object> params) {
+        if (ruleValue == null || ruleValue.isBlank()) {
+            return false;
+        }
         String subject = extractSubject(params);
         try {
-            // 从缓存中获取JSONArray，避免重复解析
-            JSONArray values = JSON_ARRAY_CACHE.computeIfAbsent(ruleValue, JSONArray::parseArray);
-            // 直接使用JSONArray的contains方法，避免手动遍历
+            Set<String> values = getOrParseCollection(ruleValue);
             return values.contains(subject);
         } catch (Exception ex) {
             log.warn("invalid list rule value, value={}", ruleValue);
         }
         return false;
+    }
+
+    private Set<String> getOrParseCollection(String ruleValue) {
+        Set<String> cached = COLLECTION_CACHE.get(ruleValue);
+        if (cached != null) {
+            return cached;
+        }
+        JSONArray array = JSONArray.parseArray(ruleValue);
+        Set<String> normalized = new HashSet<>();
+        if (array != null) {
+            for (Object item : array) {
+                if (item != null) {
+                    normalized.add(String.valueOf(item));
+                }
+            }
+        }
+        Set<String> immutable = Collections.unmodifiableSet(normalized);
+        COLLECTION_CACHE.put(ruleValue, immutable);
+        return immutable;
     }
 
     /**
@@ -127,20 +179,28 @@ public class DefaultGrayMatcher implements GrayMatcher {
      * @return 表达式结果
      */
     private boolean matchExpression(String expressionText, Map<String, Object> params) {
+        if (expressionText == null || expressionText.isBlank()) {
+            return false;
+        }
         try {
-            // 从缓存中获取预编译的 JMESPath 表达式，避免重复编译
-            Expression<JsonNode> expression = EXPRESSION_CACHE.computeIfAbsent(expressionText, PARSER::compile);
-
-            // 将入参 Map 转换为 Jackson JsonNode
+            Expression<JsonNode> expression = getOrCompileExpression(expressionText);
             JsonNode input = OBJECT_MAPPER.valueToTree(params);
-
-            // 执行 JMESPath 搜索并转换为 boolean 结果
             JsonNode result = expression.search(input);
             return result != null && result.asBoolean();
         } catch (Exception ex) {
             log.warn("JMESPath rule evaluate failed, expression={}", expressionText, ex);
             return false;
         }
+    }
+
+    private Expression<JsonNode> getOrCompileExpression(String expressionText) {
+        Expression<JsonNode> cached = EXPRESSION_CACHE.get(expressionText);
+        if (cached != null) {
+            return cached;
+        }
+        Expression<JsonNode> compiled = PARSER.compile(expressionText);
+        EXPRESSION_CACHE.put(expressionText, compiled);
+        return compiled;
     }
 
     /**
@@ -150,14 +210,16 @@ public class DefaultGrayMatcher implements GrayMatcher {
      * @return 主体文本
      */
     private String extractSubject(Map<String, Object> params) {
-        // 按优先级顺序查找主题ID
         Object subject = params.get("userId");
-        if (subject == null)
+        if (subject == null) {
             subject = params.get("user_id");
-        if (subject == null)
+        }
+        if (subject == null) {
             subject = params.get("uid");
-        if (subject == null)
+        }
+        if (subject == null) {
             subject = params.get("id");
+        }
 
         return subject != null ? String.valueOf(subject) : params.toString();
     }

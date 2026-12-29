@@ -1,4 +1,3 @@
-DROP DATABASE IF EXISTS migration;
 CREATE DATABASE IF NOT EXISTS migration DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE migration;
 CREATE TABLE IF NOT EXISTS diff_record (
@@ -26,6 +25,7 @@ CREATE TABLE IF NOT EXISTS diff_record (
     gray_hit TINYINT DEFAULT NULL COMMENT '是否命中灰度规则(0-否/1-是)',
     fallback_triggered TINYINT DEFAULT NULL COMMENT '是否触发降级(0-否/1-是)',
     KEY idx_migration_key (migration_key),
+    KEY idx_migration_key_create_time (migration_key, create_time),
     KEY idx_trace_id (trace_id),
     KEY idx_create_time (create_time)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Diff结果记录表';

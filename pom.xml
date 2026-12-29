@@ -14,9 +14,7 @@
 
     <modules>
         <module>migration-sdk</module>
-        <module>migration-admin</module>
-        <module>migration-diff-service</module>
-        <module>migration-config-common</module>
+        <module>migration-demo/migration-demo-java</module>
     </modules>
 
     <properties>

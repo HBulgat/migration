@@ -2,12 +2,19 @@ package top.bulgat.migration.sdk.core.diff;
 
 import com.alibaba.fastjson2.JSON;
 import com.lmax.disruptor.BlockingWaitStrategy;
+import com.lmax.disruptor.ExceptionHandler;
+import com.lmax.disruptor.InsufficientCapacityException;
 import com.lmax.disruptor.RingBuffer;
+import com.lmax.disruptor.TimeoutException;
+import com.lmax.disruptor.WorkHandler;
 import com.lmax.disruptor.dsl.Disruptor;
 import com.lmax.disruptor.dsl.ProducerType;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import org.apache.http.HttpEntity;
 import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.methods.CloseableHttpResponse;
@@ -15,6 +22,7 @@ import org.apache.http.client.methods.HttpPost;
 import org.apache.http.entity.StringEntity;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.HttpClients;
+import org.apache.http.impl.conn.PoolingHttpClientConnectionManager;
 import org.apache.http.util.EntityUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,18 +30,15 @@ import top.bulgat.migration.sdk.core.config.MigrationSdkProperties;
 import top.bulgat.migration.sdk.core.model.DiffRequest;
 import top.bulgat.migration.sdk.core.spi.DiffServiceCaller;
 
-import com.lmax.disruptor.WorkHandler;
-import com.lmax.disruptor.InsufficientCapacityException;
-import java.util.concurrent.atomic.AtomicLong;
-import org.apache.http.impl.conn.PoolingHttpClientConnectionManager;
-
 /**
  * 基于 Disruptor 的异步 Diff 调用器。
  */
 public class DisruptorDiffServiceCaller implements DiffServiceCaller {
 
     private static final Logger log = LoggerFactory.getLogger(DisruptorDiffServiceCaller.class);
-    private static final int RING_BUFFER_SIZE = 1024 * 1024;
+    private static final int RING_BUFFER_SIZE = 16384;
+    private static final int DEFAULT_TIMEOUT_MS = 5000;
+    private static final long SHUTDOWN_TIMEOUT_SECONDS = 5L;
 
     private final String diffServiceUrl;
     private final String internalToken;
@@ -48,25 +53,49 @@ public class DisruptorDiffServiceCaller implements DiffServiceCaller {
      * @param properties SDK 运行时配置
      */
     public DisruptorDiffServiceCaller(MigrationSdkProperties properties) {
-        this(trimTrailingSlash(properties.getDiffServiceAddress()), 
-             createHttpClient(properties.getDiffServiceTimeout(), properties.getDiffServiceMaxConnections()),
-             properties.getDiffServiceInternalToken(),
-             properties.getDiffServiceWorkerCount());
+        this(trimTrailingSlash(properties.getDiffServiceAddress()),
+                createHttpClient(properties.getDiffServiceTimeout(), properties.getDiffServiceMaxConnections()),
+                properties.getDiffServiceInternalToken(),
+                properties.getDiffServiceWorkerCount());
     }
 
     /**
      * 供测试或自定义注入使用的构造函数。
      */
-    DisruptorDiffServiceCaller(String diffServiceUrl, CloseableHttpClient httpClient, String internalToken, Integer workerCount) {
+    DisruptorDiffServiceCaller(String diffServiceUrl, CloseableHttpClient httpClient, String internalToken,
+            Integer workerCount) {
         this.diffServiceUrl = trimTrailingSlash(diffServiceUrl);
         this.httpClient = httpClient;
         this.internalToken = internalToken;
+        AtomicInteger threadIndex = new AtomicInteger(1);
+        ThreadFactory daemonThreadFactory = runnable -> {
+            Thread thread = new Thread(runnable, "migration-diff-worker-" + threadIndex.getAndIncrement());
+            thread.setDaemon(true);
+            return thread;
+        };
         this.disruptor = new Disruptor<>(
                 DiffEvent::new,
                 RING_BUFFER_SIZE,
-                Executors.defaultThreadFactory(),
+                daemonThreadFactory,
                 ProducerType.MULTI,
                 new BlockingWaitStrategy());
+
+        this.disruptor.setDefaultExceptionHandler(new ExceptionHandler<>() {
+            @Override
+            public void handleEventException(Throwable ex, long sequence, DiffEvent event) {
+                log.warn("[Migration-SDK] Disruptor diff worker error at sequence={}", sequence, ex);
+            }
+
+            @Override
+            public void handleOnStartException(Throwable ex) {
+                log.error("[Migration-SDK] Disruptor diff worker start failed", ex);
+            }
+
+            @Override
+            public void handleOnShutdownException(Throwable ex) {
+                log.warn("[Migration-SDK] Disruptor diff worker shutdown failed", ex);
+            }
+        });
 
         // 使用 WorkerPool 实现多线程并发消费，提升吞吐量
         int threads = workerCount != null && workerCount > 0 ? workerCount : 4;
@@ -75,7 +104,7 @@ public class DisruptorDiffServiceCaller implements DiffServiceCaller {
             handlers[i] = new DiffWorkHandler();
         }
         this.disruptor.handleEventsWithWorkerPool(handlers);
-        
+
         this.disruptor.start();
         this.ringBuffer = disruptor.getRingBuffer();
         log.info("[Migration-SDK] DisruptorDiffServiceCaller started with {} workers.", threads);
@@ -133,7 +162,10 @@ public class DisruptorDiffServiceCaller implements DiffServiceCaller {
     @Override
     public void close() {
         try {
-            disruptor.shutdown();
+            disruptor.shutdown(SHUTDOWN_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } catch (TimeoutException ex) {
+            log.warn("shutdown disruptor timed out after {}s, forcing halt", SHUTDOWN_TIMEOUT_SECONDS);
+            disruptor.halt();
         } catch (Exception ex) {
             log.warn("shutdown disruptor failed", ex);
         }
@@ -159,16 +191,20 @@ public class DisruptorDiffServiceCaller implements DiffServiceCaller {
         HttpPost post = new HttpPost(diffServiceUrl + "/api/v1/diff");
         post.setEntity(new StringEntity(jsonPayload, StandardCharsets.UTF_8));
         post.setHeader("Content-Type", "application/json");
-        post.setHeader("X-Internal-Token", internalToken);
+        if (internalToken != null && !internalToken.isEmpty()) {
+            post.setHeader("X-Internal-Token", internalToken);
+        }
         try (CloseableHttpResponse response = httpClient.execute(post)) {
             int status = response.getStatusLine().getStatusCode();
+            HttpEntity entity = response.getEntity();
             if (status >= 400) {
-                HttpEntity entity = response.getEntity();
                 String body = entity == null ? "" : EntityUtils.toString(entity, StandardCharsets.UTF_8);
                 log.warn("Diff 请求 failed, status={}, migrationKey={}, body={}",
                         status,
                         request.getMigrationKey(),
                         body);
+            } else {
+                EntityUtils.consumeQuietly(entity);
             }
         } catch (Exception ex) {
             log.warn("Diff 请求 failed, migrationKey={}", request.getMigrationKey(), ex);
@@ -178,19 +214,20 @@ public class DisruptorDiffServiceCaller implements DiffServiceCaller {
     /**
      * 创建带超时和连接池配置的 HTTP 客户端。
      */
-    private static CloseableHttpClient createHttpClient(int timeout, Integer maxConnections) {
+    private static CloseableHttpClient createHttpClient(Integer timeout, Integer maxConnections) {
+        int safeTimeout = (timeout == null || timeout <= 0) ? DEFAULT_TIMEOUT_MS : timeout;
         int max = maxConnections != null && maxConnections > 0 ? maxConnections : 100;
-        
+
         PoolingHttpClientConnectionManager cm = new PoolingHttpClientConnectionManager();
         cm.setMaxTotal(max);
         cm.setDefaultMaxPerRoute(max);
 
         RequestConfig requestConfig = RequestConfig.custom()
-                .setConnectTimeout(timeout)
-                .setConnectionRequestTimeout(timeout)
-                .setSocketTimeout(timeout)
+                .setConnectTimeout(safeTimeout)
+                .setConnectionRequestTimeout(safeTimeout)
+                .setSocketTimeout(safeTimeout)
                 .build();
-        
+
         return HttpClients.custom()
                 .setConnectionManager(cm)
                 .setDefaultRequestConfig(requestConfig)

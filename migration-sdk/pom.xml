@@ -17,6 +17,5 @@
     <modules>
         <module>migration-sdk-core</module>
         <module>migration-spring-boot-starter</module>
-        <module>migration-demo</module>
     </modules>
 </project>

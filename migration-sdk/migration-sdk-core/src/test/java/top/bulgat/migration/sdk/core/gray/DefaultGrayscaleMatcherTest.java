@@ -47,6 +47,44 @@ class DefaultGrayMatcherTest {
         assertFalse(matcher.match(List.of(rule), Map.of("userId", "1002", "level", 3)));
     }
 
+    @Test
+    void match_shouldEvaluateMultipleRulesAndRespectBlacklistVeto() {
+        GrayConfig whitelist1 = GrayConfig.builder()
+                .ruleType("WHITELIST")
+                .ruleValue("[1001]")
+                .enable(true)
+                .build();
+        GrayConfig whitelist2 = GrayConfig.builder()
+                .ruleType("WHITELIST")
+                .ruleValue("[\"2002\"]")
+                .enable(true)
+                .build();
+        GrayConfig blacklist = GrayConfig.builder()
+                .ruleType("BLACKLIST")
+                .ruleValue("[1001]")
+                .enable(true)
+                .build();
+
+        // Numeric JSON array matches string/numeric userId
+        assertTrue(matcher.match(List.of(whitelist1, whitelist2), Map.of("userId", "1001")));
+        // Second rule is evaluated when first rule misses
+        assertTrue(matcher.match(List.of(whitelist1, whitelist2), Map.of("userId", "2002")));
+        // Blacklist vetoes whitelist hit
+        assertFalse(matcher.match(List.of(whitelist1, blacklist), Map.of("userId", "1001")));
+    }
+
+    @Test
+    void match_shouldNotOverflowHashOnMinValueSubject() {
+        // "polygenelubricants".hashCode() == Integer.MIN_VALUE
+        GrayConfig rule = GrayConfig.builder()
+                .ruleType("PERCENTAGE")
+                .ruleValue("1")
+                .enable(true)
+                .build();
+        // floorMod(Integer.MIN_VALUE, 100) == 52, which is NOT < 1
+        assertFalse(matcher.match(List.of(rule), Map.of("userId", "polygenelubricants")));
+    }
+
 //    @Test
     void match_shouldHitPercentageRandomly() {
         // Create matcher with RANDOM strategy

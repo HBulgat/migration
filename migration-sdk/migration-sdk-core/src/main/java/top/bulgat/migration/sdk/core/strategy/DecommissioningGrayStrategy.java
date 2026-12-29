@@ -41,13 +41,13 @@ public class DecommissioningGrayStrategy extends AbstractMigrationStrategy {
         }
 
         // 未命中灰度，并发调用，主线程执行新接口
-        ConcurrentInvocationResult<T> result = invokeNewMainOldAsync(context, grayParam);
+        ConcurrentInvocationResult<T> result = invokeNewMainOldAsync(context, grayParam, false);
 
         if (result.newResult().isSuccess()) {
             return result.newResult().value();
         }
 
-        // 发生异常时触发降级流程
-        return executeFallback(context, result.newResult().error());
+        // 发生异常时触发降级流程（默认降级复用后台已调用的旧接口结果）
+        return executeFallbackAfterNewFailedWithAsyncOld(context, result);
     }
 }

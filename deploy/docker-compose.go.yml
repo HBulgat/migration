@@ -1,0 +1,40 @@
+services:
+  migration-server:
+    build:
+      context: ../migration-server
+      dockerfile: Dockerfile
+    image: hbulgat/migration-server:v2
+    container_name: migration-server
+    env_file:
+      - .env.go
+    ports:
+      - "${MIGRATION_SERVER_PORT:-8080}:8080"
+    environment:
+      - MIGRATION_ADDR=:8080
+      - MIGRATION_MODE=${MIGRATION_MODE:-all}
+      - MIGRATION_MYSQL_DSN=${MIGRATION_MYSQL_DSN}
+      - MIGRATION_AUTH_USERNAME=${MIGRATION_AUTH_USERNAME:-admin}
+      - MIGRATION_AUTH_PASSWORD=${MIGRATION_AUTH_PASSWORD:-admin123}
+      - MIGRATION_AUTH_JWT_SECRET=${MIGRATION_AUTH_JWT_SECRET}
+      - MIGRATION_AUTH_INTERNAL_TOKEN=${MIGRATION_AUTH_INTERNAL_TOKEN}
+    extra_hosts:
+      - "host.docker.internal:${HOST_IP:-host-gateway}"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+
+  migration-admin-ui:
+    build:
+      context: ../migration-admin-ui
+      dockerfile: Dockerfile
+    image: hbulgat/migration-admin-ui:v2
+    container_name: migration-admin-ui
+    ports:
+      - "${MIGRATION_UI_PORT:-8088}:80"
+    depends_on:
+      migration-server:
+        condition: service_healthy
+    restart: unless-stopped

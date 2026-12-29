@@ -43,7 +43,7 @@ public class GoLiveGrayStrategy extends AbstractMigrationStrategy {
         }
 
         // 未命中灰度：并发执行并异步发送Diff，并返回旧接口结果
-        ConcurrentInvocationResult<T> concurrentResult = invokeOldMainNewAsync(context, grayParam);
+        ConcurrentInvocationResult<T> concurrentResult = invokeOldMainNewAsync(context, grayParam, false);
 
         if (concurrentResult.oldResult().isSuccess()) {
             return concurrentResult.oldResult().value();
