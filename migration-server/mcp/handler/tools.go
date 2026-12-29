@@ -1,4 +1,4 @@
-package mcp
+package handler
 
 import (
 	"context"
@@ -102,7 +102,7 @@ func objSchema(props map[string]any, required ...string) map[string]any {
 	return s
 }
 
-func (s *server) registerAllResources() {
+func (s *MCPHandler) registerAllResources() {
 	s.addResource(resourceDefinition{
 		URI:         "migration://tasks",
 		Name:        "All Migration Tasks",
@@ -123,8 +123,8 @@ func (s *server) registerAllResources() {
 	})
 }
 
-func (s *server) registerAllTools() {
-	// --- Migration Tasks ---
+func (s *MCPHandler) registerAllTools() {
+	// --- 迁移任务 ---
 	s.addTool(toolDefinition{
 		Name:        "migration_task_list",
 		Description: "List migration tasks. Optionally filter by migration_key substring.",
@@ -274,7 +274,7 @@ func (s *server) registerAllTools() {
 		},
 	})
 
-	// --- Gray Rules ---
+	// --- 灰度规则 ---
 	s.addTool(toolDefinition{
 		Name:        "migration_gray_rule_list",
 		Description: "List all grayscale rules for a migration task.",
@@ -422,7 +422,7 @@ func (s *server) registerAllTools() {
 		},
 	})
 
-	// --- Diff Rules ---
+	// --- Diff 规则 ---
 	s.addTool(toolDefinition{
 		Name:        "migration_diff_rule_list",
 		Description: "List all diff rules for a migration task.",
@@ -590,7 +590,7 @@ func (s *server) registerAllTools() {
 		},
 	})
 
-	// --- Diff Records & Statistics ---
+	// --- Diff 记录与统计 ---
 	s.addTool(toolDefinition{
 		Name:        "migration_diff_record_list",
 		Description: "Search paginated diff comparison records by migration_key, trace_id, and has_diff ('true' or 'false').",
@@ -663,7 +663,7 @@ func (s *server) registerAllTools() {
 		},
 	})
 
-	// --- Alert Rules ---
+	// --- 告警规则 ---
 	s.addTool(toolDefinition{
 		Name:        "migration_alert_rule_list",
 		Description: "List alert rules for a migration task.",
@@ -815,7 +815,7 @@ func (s *server) registerAllTools() {
 		},
 	})
 
-	// --- Alert Templates ---
+	// --- 告警模板 ---
 	s.addTool(toolDefinition{
 		Name:        "migration_alert_template_list",
 		Description: "List all alert message templates.",

@@ -70,7 +70,7 @@ func setupAdminRouter(t *testing.T) *gin.Engine {
 	}
 
 	r := gin.New()
-	admin.RegisterHTTP(r, admin.Deps{
+	admin.RegisterRoutes(r, admin.Deps{
 		ConfigStore: cfgStore,
 		RecordStore: recStore,
 		DiffEngine:  eng,

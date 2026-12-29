@@ -1,6 +1,6 @@
 package model
 
-// MigrationTaskStatus represents the 7 progressive migration stages (1-7).
+// MigrationTaskStatus 表示 7 个渐进式接口迁移阶段（1-7）。
 type MigrationTaskStatus int
 
 const (

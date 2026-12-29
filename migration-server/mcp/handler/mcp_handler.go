@@ -1,8 +1,7 @@
-package mcp
+package handler
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -13,12 +12,9 @@ import (
 	"github.com/HBulgat/migration-server/store/configstore"
 	"github.com/HBulgat/migration-server/store/recordstore"
 	"github.com/gin-gonic/gin"
-	"github.com/golang-jwt/jwt/v5"
 )
 
-const defaultProtocolVersion = "2025-03-26"
-
-// Deps holds the in-process dependencies injected into the MCP HTTP server.
+// Deps 封装内置远程 MCP 服务所需的进程内依赖。
 type Deps struct {
 	ConfigStore    configstore.Store
 	RecordStore    recordstore.Store
@@ -29,6 +25,9 @@ type Deps struct {
 	Version        string
 }
 
+const defaultProtocolVersion = "2025-03-26"
+
+// toolDefinition 描述单个 MCP 工具的名称、参数 Schema 与处理函数。
 type toolDefinition struct {
 	Name        string
 	Description string
@@ -36,6 +35,7 @@ type toolDefinition struct {
 	Handler     func(ctx context.Context, args map[string]any) (any, error)
 }
 
+// resourceDefinition 描述单个 MCP 只读资源及其读取器。
 type resourceDefinition struct {
 	URI         string
 	Name        string
@@ -44,12 +44,24 @@ type resourceDefinition struct {
 	Reader      func(ctx context.Context) (any, error)
 }
 
-type server struct {
+// mcpHandler 处理 MCP JSON-RPC 2.0 请求解析、方法分发与工具调用。
+type MCPHandler struct {
 	deps      Deps
 	tools     []toolDefinition
 	toolMap   map[string]toolDefinition
 	resources []resourceDefinition
 	resMap    map[string]resourceDefinition
+}
+
+func NewMCPHandler(deps Deps) *MCPHandler {
+	h := &MCPHandler{
+		deps:    deps,
+		toolMap: make(map[string]toolDefinition),
+		resMap:  make(map[string]resourceDefinition),
+	}
+	h.registerAllTools()
+	h.registerAllResources()
+	return h
 }
 
 type jsonRPCRequest struct {
@@ -71,76 +83,18 @@ type jsonRPCResponse struct {
 	Error   *jsonRPCError   `json:"error,omitempty"`
 }
 
-// RegisterHTTP mounts the Streamable HTTP MCP endpoint at POST /mcp.
-func RegisterHTTP(r *gin.Engine, deps Deps) {
-	if deps.Version == "" {
-		deps.Version = "2.0.0"
-	}
-	srv := &server{
-		deps:    deps,
-		toolMap: make(map[string]toolDefinition),
-		resMap:  make(map[string]resourceDefinition),
-	}
-	srv.registerAllTools()
-	srv.registerAllResources()
-
-	authMw := mcpAuthMiddleware(deps.JWTSecret, deps.InternalToken, deps.TokenBlacklist)
-
-	r.POST("/mcp", authMw, srv.handlePost)
-	r.GET("/mcp", authMw, func(c *gin.Context) {
-		c.JSON(http.StatusMethodNotAllowed, gin.H{"error": "use POST /mcp for MCP JSON-RPC requests"})
-	})
+func (h *MCPHandler) addTool(t toolDefinition) {
+	h.tools = append(h.tools, t)
+	h.toolMap[t.Name] = t
 }
 
-func mcpAuthMiddleware(jwtSecret, internalToken string, blacklist *middleware.TokenBlacklist) gin.HandlerFunc {
-	key := []byte(jwtSecret)
-	return func(c *gin.Context) {
-		// 1. Check X-Internal-Token
-		if tok := c.GetHeader("X-Internal-Token"); tok != "" && internalToken != "" {
-			if subtle.ConstantTimeCompare([]byte(tok), []byte(internalToken)) == 1 {
-				c.Next()
-				return
-			}
-		}
-
-		// 2. Check Authorization: Bearer <jwt>
-		auth := c.GetHeader("Authorization")
-		if strings.HasPrefix(auth, "Bearer ") {
-			raw := strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
-			if blacklist == nil || !blacklist.IsRevoked(raw) {
-				parsed, err := jwt.Parse(raw, func(t *jwt.Token) (any, error) {
-					if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
-						return nil, jwt.ErrSignatureInvalid
-					}
-					return key, nil
-				})
-				if err == nil && parsed.Valid {
-					c.Next()
-					return
-				}
-			}
-		}
-
-		c.Header("WWW-Authenticate", `Bearer realm="migration-mcp"`)
-		c.AbortWithStatusJSON(http.StatusUnauthorized, jsonRPCResponse{
-			JSONRPC: "2.0",
-			ID:      json.RawMessage("null"),
-			Error:   &jsonRPCError{Code: -32001, Message: "unauthorized: provide Authorization: Bearer <jwt> or X-Internal-Token"},
-		})
-	}
+func (h *MCPHandler) addResource(r resourceDefinition) {
+	h.resources = append(h.resources, r)
+	h.resMap[r.URI] = r
 }
 
-func (s *server) addTool(t toolDefinition) {
-	s.tools = append(s.tools, t)
-	s.toolMap[t.Name] = t
-}
-
-func (s *server) addResource(r resourceDefinition) {
-	s.resources = append(s.resources, r)
-	s.resMap[r.URI] = r
-}
-
-func (s *server) handlePost(c *gin.Context) {
+// HandlePost 接收 Streamable HTTP POST /mcp 请求并返回 JSON-RPC 2.0 响应。
+func (h *MCPHandler) HandlePost(c *gin.Context) {
 	var req jsonRPCRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, jsonRPCResponse{
@@ -151,17 +105,17 @@ func (s *server) handlePost(c *gin.Context) {
 		return
 	}
 
-	// JSON-RPC notifications have no ID and receive 202 Accepted with empty body per Streamable HTTP spec.
+	// JSON-RPC 通知无 ID，按 Streamable HTTP 规范返回 202 Accepted 空体。
 	if (len(req.ID) == 0 || string(req.ID) == "null") && strings.HasPrefix(req.Method, "notifications/") {
 		c.Status(http.StatusAccepted)
 		return
 	}
 
-	resp := s.dispatch(c.Request.Context(), req)
+	resp := h.dispatch(c.Request.Context(), req)
 	c.JSON(http.StatusOK, resp)
 }
 
-func (s *server) dispatch(ctx context.Context, req jsonRPCRequest) jsonRPCResponse {
+func (h *MCPHandler) dispatch(ctx context.Context, req jsonRPCRequest) jsonRPCResponse {
 	switch req.Method {
 	case "initialize":
 		proto := defaultProtocolVersion
@@ -182,7 +136,7 @@ func (s *server) dispatch(ctx context.Context, req jsonRPCRequest) jsonRPCRespon
 				},
 				"serverInfo": map[string]any{
 					"name":    "bulgat.migration.admin",
-					"version": s.deps.Version,
+					"version": h.deps.Version,
 				},
 			},
 		}
@@ -191,8 +145,8 @@ func (s *server) dispatch(ctx context.Context, req jsonRPCRequest) jsonRPCRespon
 		return jsonRPCResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{}}
 
 	case "tools/list":
-		list := make([]map[string]any, 0, len(s.tools))
-		for _, t := range s.tools {
+		list := make([]map[string]any, 0, len(h.tools))
+		for _, t := range h.tools {
 			list = append(list, map[string]any{
 				"name":        t.Name,
 				"description": t.Description,
@@ -213,7 +167,7 @@ func (s *server) dispatch(ctx context.Context, req jsonRPCRequest) jsonRPCRespon
 				Error:   &jsonRPCError{Code: -32602, Message: "invalid params: " + err.Error()},
 			}
 		}
-		tool, ok := s.toolMap[params.Name]
+		tool, ok := h.toolMap[params.Name]
 		if !ok {
 			return jsonRPCResponse{
 				JSONRPC: "2.0",
@@ -245,8 +199,8 @@ func (s *server) dispatch(ctx context.Context, req jsonRPCRequest) jsonRPCRespon
 		}
 
 	case "resources/list":
-		list := make([]map[string]any, 0, len(s.resources))
-		for _, r := range s.resources {
+		list := make([]map[string]any, 0, len(h.resources))
+		for _, r := range h.resources {
 			list = append(list, map[string]any{
 				"uri":         r.URI,
 				"name":        r.Name,
@@ -267,7 +221,7 @@ func (s *server) dispatch(ctx context.Context, req jsonRPCRequest) jsonRPCRespon
 				Error:   &jsonRPCError{Code: -32602, Message: "invalid params: " + err.Error()},
 			}
 		}
-		res, ok := s.resMap[params.URI]
+		res, ok := h.resMap[params.URI]
 		if !ok {
 			return jsonRPCResponse{
 				JSONRPC: "2.0",

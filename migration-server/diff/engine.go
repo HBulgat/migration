@@ -32,7 +32,7 @@ type Result struct {
 	CostTimeMs int64            `json:"cost_time_ms"`
 }
 
-// Engine executes structured JSON diffs with SORT preprocessing and IGNORE/TOLERANCE/SCRIPT(CEL) rules.
+// Engine 执行结构化 JSON Diff，支持 SORT 预处理以及 IGNORE/TOLERANCE/SCRIPT(CEL) 过滤规则。
 type Engine struct {
 	celEnv       *cel.Env
 	celCache     *lru.Cache[string, cel.Program]
@@ -64,7 +64,7 @@ func NewEngine() (*Engine, error) {
 	}, nil
 }
 
-// ValidateCEL checks that a SCRIPT rule expression compiles and returns a boolean.
+// ValidateCEL 校验 SCRIPT 类型规则的 CEL 表达式能否编译通过且返回布尔值。
 func (e *Engine) ValidateCEL(expr string) error {
 	expr = strings.TrimSpace(expr)
 	if expr == "" {
@@ -83,7 +83,7 @@ func (e *Engine) ValidateCEL(expr string) error {
 	return nil
 }
 
-// Execute compares oldJSON and newJSON after applying SORT rules and filtering with IGNORE/TOLERANCE/SCRIPT rules.
+// Execute 对新旧 JSON 执行排序预处理、递归比对并应用差异过滤规则。
 func (e *Engine) Execute(oldJSON, newJSON string, rules []*model.DiffRule) (*Result, error) {
 	start := time.Now()
 
@@ -308,7 +308,7 @@ func mergedSortedKeys(a, b map[string]any) []string {
 	return keys
 }
 
-// --- SORT preprocessing ---
+// --- SORT 排序预处理 ---
 
 func applySortRules(root any, rules []*model.DiffRule) {
 	for _, r := range rules {
@@ -453,7 +453,7 @@ func compareSortEntries(a, b sortEntry) int {
 	return strings.Compare(as, bs)
 }
 
-// --- Rule filtering ---
+// --- 差异规则过滤 ---
 
 func (e *Engine) applyFilterRules(items []model.DiffItem, rules []*model.DiffRule) []model.DiffItem {
 	result := make([]model.DiffItem, 0, len(items))

@@ -31,7 +31,7 @@ type Statistics struct {
 	AvgTotalCostMs float64 `json:"avg_total_cost_time_ms"`
 }
 
-// Store defines the public persistence boundary for diff_record.
+// Store 定义 diff_record 比对记录表的持久化接口边界。
 type Store interface {
 	Save(ctx context.Context, rec *model.DiffRecord) error
 	SaveBatch(ctx context.Context, recs []*model.DiffRecord) error

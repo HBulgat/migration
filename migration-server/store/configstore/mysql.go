@@ -73,7 +73,7 @@ type alertTemplateRow struct {
 
 func (alertTemplateRow) TableName() string { return "alert_template" }
 
-// MySQLStore persists migration configuration in MySQL via GORM.
+// MySQLStore 通过 GORM 将迁移配置持久化到 MySQL。
 type MySQLStore struct {
 	db *gorm.DB
 }
@@ -93,7 +93,7 @@ func isDuplicateKey(err error) bool {
 	return errors.Is(err, gorm.ErrDuplicatedKey)
 }
 
-// --- MigrationTask ---
+// --- 迁移任务 ---
 
 func (s *MySQLStore) CreateTask(ctx context.Context, task *model.MigrationTask) error {
 	now := time.Now()
@@ -176,7 +176,7 @@ func (s *MySQLStore) DeleteTask(ctx context.Context, migrationKey string) error 
 	return nil
 }
 
-// --- GrayRule ---
+// --- 灰度规则 ---
 
 func (s *MySQLStore) CreateGrayRule(ctx context.Context, rule *model.GrayRule) error {
 	now := time.Now()
@@ -252,7 +252,7 @@ func (s *MySQLStore) DeleteGrayRule(ctx context.Context, migrationKey, ruleID st
 	return nil
 }
 
-// --- DiffRule ---
+// --- Diff 规则 ---
 
 func (s *MySQLStore) CreateDiffRule(ctx context.Context, rule *model.DiffRule) error {
 	now := time.Now()
@@ -334,7 +334,7 @@ func (s *MySQLStore) DeleteDiffRule(ctx context.Context, migrationKey, ruleID st
 	return nil
 }
 
-// --- AlertRule ---
+// --- 告警规则 ---
 
 func (s *MySQLStore) CreateAlertRule(ctx context.Context, rule *model.AlertRule) error {
 	now := time.Now()
@@ -431,7 +431,7 @@ func (s *MySQLStore) DeleteAlertRule(ctx context.Context, migrationKey, ruleID s
 	return nil
 }
 
-// --- AlertTemplate ---
+// --- 告警模板 ---
 
 func (s *MySQLStore) CreateAlertTemplate(ctx context.Context, tpl *model.AlertTemplate) error {
 	now := time.Now()

@@ -45,7 +45,7 @@ var (
 	}, []string{"migration_key"})
 )
 
-// Handler exposes the Prometheus /metrics endpoint for Gin.
+// Handler 暴露供 Gin 挂载的 Prometheus /metrics 指标端点。
 func Handler() gin.HandlerFunc {
 	h := promhttp.Handler()
 	return func(c *gin.Context) {

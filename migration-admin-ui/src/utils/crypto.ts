@@ -1,5 +1,5 @@
-// SHA-256 helper using Web Crypto API when available, with a pure-JS fallback
-// so non-HTTPS local/LAN origins never fall back to sending plaintext passwords.
+// SHA-256 工具：优先使用浏览器原生 Web Crypto API，在非 HTTPS 环境下自动回退纯 JS 实现，
+// 确保前端登录在任何环境下都绝不发送明文密码。
 
 function pureSha256Hex(message: string): string {
   const bytes = new TextEncoder().encode(message);

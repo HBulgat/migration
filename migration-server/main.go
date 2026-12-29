@@ -116,7 +116,7 @@ func main() {
 
 	tokenBlacklist := middleware.NewTokenBlacklist()
 	if mode == "all" || mode == "admin" {
-		admin.RegisterHTTP(r, admin.Deps{
+		admin.RegisterRoutes(r, admin.Deps{
 			ConfigStore:    cfgStore,
 			RecordStore:    recStore,
 			DiffEngine:     engine,
@@ -129,7 +129,7 @@ func main() {
 				JWTExpiration: time.Duration(cfg.Auth.JWTExpirationHour) * time.Hour,
 			},
 		})
-		mcp.RegisterHTTP(r, mcp.Deps{
+		mcp.RegisterRoutes(r, mcp.Deps{
 			ConfigStore:    cfgStore,
 			RecordStore:    recStore,
 			DiffEngine:     engine,
@@ -147,7 +147,7 @@ func main() {
 	if mode == "all" || mode == "diff" {
 		apiDeps.DiffService = diffSvc
 	}
-	api.RegisterHTTP(r, apiDeps)
+	api.RegisterRoutes(r, apiDeps)
 
 	if cfg.Server.StaticDir != "" {
 		registerSPAStatic(r, cfg.Server.StaticDir)

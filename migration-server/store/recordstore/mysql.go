@@ -38,7 +38,7 @@ type diffRecordRow struct {
 
 func (diffRecordRow) TableName() string { return "diff_record" }
 
-// MySQLStore persists diff_record rows in MySQL with schema compatibility.
+// MySQLStore 基于 MySQL 持久化 diff_record 表并保持原有表结构兼容。
 type MySQLStore struct {
 	db *gorm.DB
 }

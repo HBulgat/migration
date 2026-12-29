@@ -121,7 +121,7 @@ func Load(path string) (*Config, error) {
 	return cfg, nil
 }
 
-// Validate enforces required security and runtime invariants at startup.
+// Validate 在启动时校验必填的安全配置与运行参数约束。
 func (c *Config) Validate() error {
 	mode := c.Server.Mode
 	if mode != "all" && mode != "admin" && mode != "diff" {
@@ -144,7 +144,7 @@ func (c *Config) Validate() error {
 	return nil
 }
 
-// ServiceName resolves the canonical service identity based on mode unless explicitly overridden.
+// ServiceName 根据运行模式解析标准服务名，除非通过环境变量显式覆盖。
 func (c *Config) ServiceName() string {
 	if c.Server.ServiceName != "" {
 		return c.Server.ServiceName

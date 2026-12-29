@@ -6,7 +6,7 @@ import (
 	"github.com/HBulgat/migration-server/model"
 )
 
-// Store defines the public persistence boundary for migration configuration.
+// Store 定义迁移配置（任务、灰度规则、Diff 规则、告警规则与模板）的持久化接口边界。
 type Store interface {
 	// MigrationTask
 	CreateTask(ctx context.Context, task *model.MigrationTask) error

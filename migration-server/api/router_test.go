@@ -30,7 +30,7 @@ func setupAPIRouter(t *testing.T) (*gin.Engine, configstore.Store, recordstore.S
 	diffSvc := diff.NewService(eng, cfgStore, recStore, nil)
 
 	r := gin.New()
-	api.RegisterHTTP(r, api.Deps{
+	api.RegisterRoutes(r, api.Deps{
 		ConfigStore:   cfgStore,
 		DiffService:   diffSvc,
 		InternalToken: "secret-sdk-token",

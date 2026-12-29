@@ -42,7 +42,7 @@ type alertJob struct {
 	result *Result
 }
 
-// AlertDispatcher sends alerts when diff or invocation errors occur, with per-key sliding-window rate limiting.
+// AlertDispatcher 在出现差异或接口调用异常时发送告警，并按任务维度执行滑动窗口限流。
 type AlertDispatcher struct {
 	store      configstore.Store
 	httpClient *http.Client
@@ -96,7 +96,7 @@ func (d *AlertDispatcher) Close() {
 	})
 }
 
-// Dispatch enqueues an alert asynchronously; drops if queue is full to protect hot paths.
+// Dispatch 将告警任务异步入队；队列满时直接丢弃以保护业务主链路。
 func (d *AlertDispatcher) Dispatch(event *AlertEvent, result *Result) {
 	if !shouldTriggerAlert(event, result) {
 		return
@@ -109,7 +109,7 @@ func (d *AlertDispatcher) Dispatch(event *AlertEvent, result *Result) {
 	}
 }
 
-// DispatchSync evaluates rules, applies rate limit, renders template, and sends webhooks synchronously.
+// DispatchSync 同步执行告警规则评估、限流检查、模板渲染与 Webhook 发送。
 func (d *AlertDispatcher) DispatchSync(ctx context.Context, event *AlertEvent, result *Result) {
 	if !shouldTriggerAlert(event, result) {
 		return

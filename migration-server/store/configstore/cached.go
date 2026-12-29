@@ -17,7 +17,7 @@ func (e cacheEntry[T]) valid(now time.Time) bool {
 	return now.Before(e.expiresAt)
 }
 
-// CachedStore wraps a Store with a thread-safe in-memory TTL cache for fast SDK & Diff reads.
+// CachedStore 为 Store 包装线程安全的进程内 TTL 缓存，加速 SDK 与 Diff 高频读取。
 type CachedStore struct {
 	delegate Store
 	ttl      time.Duration

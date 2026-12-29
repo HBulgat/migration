@@ -36,7 +36,7 @@ func setupMCPTestRouter(t *testing.T) (*gin.Engine, configstore.Store, recordsto
 	}
 
 	r := gin.New()
-	mcp.RegisterHTTP(r, mcp.Deps{
+	mcp.RegisterRoutes(r, mcp.Deps{
 		ConfigStore:   cfgStore,
 		RecordStore:   recStore,
 		DiffEngine:    engine,

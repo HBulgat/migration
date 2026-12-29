@@ -18,7 +18,7 @@ const (
 	ContextExpKey   = "auth_token_exp"
 )
 
-// TokenBlacklist tracks revoked JWT tokens until their natural expiration.
+// TokenBlacklist 记录已登出撤销的 JWT，并在令牌自然过期后自动清理。
 type TokenBlacklist struct {
 	mu      sync.RWMutex
 	entries map[string]time.Time
@@ -59,7 +59,7 @@ func (b *TokenBlacklist) IsRevoked(token string) bool {
 	return time.Now().Before(exp)
 }
 
-// SecurityHeaders adds standard defensive HTTP response headers.
+// SecurityHeaders 为响应统一添加基础安全防御头。
 func SecurityHeaders() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Header("X-Content-Type-Options", "nosniff")
@@ -69,7 +69,7 @@ func SecurityHeaders() gin.HandlerFunc {
 	}
 }
 
-// InternalToken validates X-Internal-Token and returns HTTP 200 + Result JSON on failure for SDK compatibility.
+// InternalToken 校验 X-Internal-Token，失败时返回 HTTP 200 + 业务 401 以兼容 SDK。
 func InternalToken(expected string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		got := c.GetHeader("X-Internal-Token")
@@ -81,7 +81,7 @@ func InternalToken(expected string) gin.HandlerFunc {
 	}
 }
 
-// BearerToken validates Authorization: Bearer <expected> and returns HTTP 401 on failure (used by /metrics for Grafana Cloud).
+// BearerToken 校验 Authorization: Bearer <expected>，失败返回 HTTP 401（用于 /metrics 等标准端点）。
 func BearerToken(expected string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		auth := c.GetHeader("Authorization")
@@ -100,12 +100,12 @@ func BearerToken(expected string) gin.HandlerFunc {
 	}
 }
 
-// JWT validates Authorization: Bearer <token> (HS256) and returns HTTP 200 + Result JSON on failure.
+// JWT 校验 Authorization: Bearer <token>（HS256），失败返回 HTTP 200 + 业务 401。
 func JWT(secret string) gin.HandlerFunc {
 	return JWTWithBlacklist(secret, nil)
 }
 
-// JWTWithBlacklist validates Bearer JWT and rejects tokens revoked via logout.
+// JWTWithBlacklist 校验 Bearer JWT，并拦截已通过登出接口撤销的令牌。
 func JWTWithBlacklist(secret string, blacklist *TokenBlacklist) gin.HandlerFunc {
 	key := []byte(secret)
 	return func(c *gin.Context) {

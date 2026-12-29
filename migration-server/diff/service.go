@@ -44,7 +44,7 @@ type ExecuteRequest struct {
 	FallbackTriggered *bool  `json:"fallback_triggered"`
 }
 
-// Service orchestrates rule loading, diff execution, persistence, and alert dispatch.
+// Service 编排规则加载、Diff 比对执行、记录落库与异步告警分发。
 type Service struct {
 	engine           *Engine
 	configStore      configstore.Store
@@ -69,8 +69,8 @@ func NewService(engine *Engine, cfgStore configstore.Store, recStore recordstore
 	}
 }
 
-// SetNoDiffSampleRate sets persistence sampling rate in [0, 1] for clean (no-diff, no-error) records.
-// Records with diffs or invocation errors are always persisted.
+// SetNoDiffSampleRate 设置无差异且无异常记录的落库采样率（范围 [0, 1]）。
+// 存在差异或接口调用异常的记录始终 100% 落库。
 func (s *Service) SetNoDiffSampleRate(rate float64) {
 	if rate < 0 {
 		rate = 0

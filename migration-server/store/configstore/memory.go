@@ -100,7 +100,7 @@ func (m *MemoryStore) DeleteTask(_ context.Context, migrationKey string) error {
 	return nil
 }
 
-// --- GrayRule ---
+// --- 灰度规则 ---
 
 func (m *MemoryStore) CreateGrayRule(_ context.Context, rule *model.GrayRule) error {
 	m.mu.Lock()
@@ -168,7 +168,7 @@ func (m *MemoryStore) DeleteGrayRule(_ context.Context, migrationKey, ruleID str
 	return nil
 }
 
-// --- DiffRule ---
+// --- Diff 规则 ---
 
 func (m *MemoryStore) CreateDiffRule(_ context.Context, rule *model.DiffRule) error {
 	m.mu.Lock()
@@ -241,7 +241,7 @@ func (m *MemoryStore) DeleteDiffRule(_ context.Context, migrationKey, ruleID str
 	return nil
 }
 
-// --- AlertRule ---
+// --- 告警规则 ---
 
 func (m *MemoryStore) CreateAlertRule(_ context.Context, rule *model.AlertRule) error {
 	m.mu.Lock()
@@ -308,7 +308,7 @@ func (m *MemoryStore) DeleteAlertRule(_ context.Context, migrationKey, ruleID st
 	return nil
 }
 
-// --- AlertTemplate ---
+// --- 告警模板 ---
 
 func (m *MemoryStore) CreateAlertTemplate(_ context.Context, tpl *model.AlertTemplate) error {
 	m.mu.Lock()
