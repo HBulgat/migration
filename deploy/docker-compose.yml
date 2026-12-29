@@ -1,69 +1,42 @@
 services:
-  migration.admin.api:
+  migration-server:
     build:
-      context: ../migration-admin/migration-admin-api
+      context: ../migration-server
       dockerfile: Dockerfile
-    image: hbulgat/migration.admin.api:latest
-    container_name: migration.admin.api
+    image: hbulgat/migration-server:v2
+    container_name: migration-server
     env_file:
       - .env
     ports:
-      - "8090:8080"
+      - "${MIGRATION_SERVER_PORT:-8080}:8080"
     environment:
-      - SPRING_PROFILES_ACTIVE=${SPRING_PROFILES_ACTIVE}
-      - MIGRATION_ADMIN_AUTH_USERNAME=${MIGRATION_ADMIN_AUTH_USERNAME}
-      - MIGRATION_ADMIN_AUTH_PASSWORD=${MIGRATION_ADMIN_AUTH_PASSWORD}
-      - MIGRATION_ADMIN_AUTH_JWT_SECRET=${MIGRATION_ADMIN_AUTH_JWT_SECRET}
-      - MIGRATION_ADMIN_AUTH_INTERNAL_TOKEN=${MIGRATION_ADMIN_AUTH_INTERNAL_TOKEN}
-      - MIGRATION_ADMIN_CONFIG_CENTER_SERVER_ADDR=${MIGRATION_ADMIN_CONFIG_CENTER_SERVER_ADDR}
-      - MIGRATION_ADMIN_CONFIG_CENTER_META_INFO_NAMESPACE=${MIGRATION_ADMIN_CONFIG_CENTER_META_INFO_NAMESPACE}
-      - MIGRATION_ADMIN_CONFIG_CENTER_USERNAME=${MIGRATION_ADMIN_CONFIG_CENTER_USERNAME}
-      - MIGRATION_ADMIN_CONFIG_CENTER_PASSWORD=${MIGRATION_ADMIN_CONFIG_CENTER_PASSWORD}
-      - SPRING_DATASOURCE_URL=${SPRING_DATASOURCE_URL}
-      - SPRING_DATASOURCE_USERNAME=${SPRING_DATASOURCE_USERNAME}
-      - SPRING_DATASOURCE_PASSWORD=${SPRING_DATASOURCE_PASSWORD}
-      - LOGGING_FILE_PATH=/app/logs/migration.admin.api
+      - MIGRATION_ADDR=:8080
+      - MIGRATION_MODE=${MIGRATION_MODE:-all}
+      - MIGRATION_SERVICE_NAME=${MIGRATION_SERVICE_NAME:-}
+      - MIGRATION_MYSQL_DSN=${MIGRATION_MYSQL_DSN:-}
+      - MIGRATION_USE_MEMORY_STORE=${MIGRATION_USE_MEMORY_STORE:-false}
+      - MIGRATION_AUTH_USERNAME=${MIGRATION_AUTH_USERNAME:-admin}
+      - MIGRATION_AUTH_PASSWORD=${MIGRATION_AUTH_PASSWORD}
+      - MIGRATION_AUTH_JWT_SECRET=${MIGRATION_AUTH_JWT_SECRET}
+      - MIGRATION_AUTH_INTERNAL_TOKEN=${MIGRATION_AUTH_INTERNAL_TOKEN}
     extra_hosts:
       - "host.docker.internal:${HOST_IP:-host-gateway}"
-    volumes:
-      - /var/log/myapp/migration.admin.api:/app/logs/migration.admin.api
-    restart: always
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
 
-  migration.diff.service:
+  migration-admin-ui:
     build:
-      context: ../migration-diff-service
+      context: ../migration-admin-ui
       dockerfile: Dockerfile
-    image: hbulgat/migration.diff.service:latest
-    container_name: migration.diff.service
-    env_file:
-      - .env
+    image: hbulgat/migration-admin-ui:v2
+    container_name: migration-admin-ui
     ports:
-      - "8091:8081"
-    environment:
-      - SPRING_PROFILES_ACTIVE=${SPRING_PROFILES_ACTIVE}
-      - MIGRATION_DIFF_AUTH_INTERNAL_TOKEN=${MIGRATION_DIFF_AUTH_INTERNAL_TOKEN}
-      - MIGRATION_DIFF_CONFIG_CENTER_SERVER_ADDR=${MIGRATION_DIFF_CONFIG_CENTER_SERVER_ADDR}
-      - MIGRATION_DIFF_CONFIG_CENTER_META_INFO_NAMESPACE=${MIGRATION_DIFF_CONFIG_CENTER_META_INFO_NAMESPACE}
-      - MIGRATION_DIFF_CONFIG_CENTER_USERNAME=${MIGRATION_DIFF_CONFIG_CENTER_USERNAME}
-      - MIGRATION_DIFF_CONFIG_CENTER_PASSWORD=${MIGRATION_DIFF_CONFIG_CENTER_PASSWORD}
-      - SPRING_DATASOURCE_URL=${SPRING_DATASOURCE_URL}
-      - SPRING_DATASOURCE_USERNAME=${SPRING_DATASOURCE_USERNAME}
-      - SPRING_DATASOURCE_PASSWORD=${SPRING_DATASOURCE_PASSWORD}
-      - LOGGING_FILE_PATH=/app/logs/migration.diff.service
-    extra_hosts:
-      - "host.docker.internal:${HOST_IP:-host-gateway}"
-    volumes:
-      - /var/log/myapp/migration.diff.service:/app/logs/migration.diff.service
-    restart: always
-
-  migration.admin.ui:
-    build:
-      context: ../migration-admin/migration-admin-ui
-      dockerfile: Dockerfile
-    image: hbulgat/migration.admin.ui:latest
-    container_name: migration.admin.ui
-    ports:
-      - "8088:80"
-    restart: always
+      - "${MIGRATION_UI_PORT:-8088}:80"
     depends_on:
-      - migration.admin.api
+      migration-server:
+        condition: service_healthy
+    restart: unless-stopped

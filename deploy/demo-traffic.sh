@@ -7,10 +7,24 @@ DEMO_JAVA_URL="${DEMO_JAVA_URL:-http://127.0.0.1:9002}"
 USERNAME="${MIGRATION_AUTH_USERNAME:-admin}"
 PASSWORD="${MIGRATION_AUTH_PASSWORD:-admin123}"
 
-echo "=== 1. Logging in to migration-server (${SERVER_URL}) ==="
+echo "=== 1. Logging in to migration-server (${SERVER_URL}) via Challenge-Response ==="
+CHALLENGE_RESP=$(curl -sS "${SERVER_URL}/api/v1/auth/challenge")
+NONCE=$(echo "$CHALLENGE_RESP" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('data',{}).get('nonce',''))")
+if [ -z "$NONCE" ]; then
+  echo "Failed to fetch challenge: $CHALLENGE_RESP"
+  exit 1
+fi
+
+PASSWORD_HASH=$(python3 -c "
+import hashlib, sys
+u, p, n = sys.argv[1], sys.argv[2], sys.argv[3]
+h1 = hashlib.sha256(f'{u}:{p}'.encode()).hexdigest()
+print(hashlib.sha256(f'{h1}:{n}'.encode()).hexdigest())
+" "${USERNAME}" "${PASSWORD}" "${NONCE}")
+
 LOGIN_RESP=$(curl -sS -X POST "${SERVER_URL}/api/v1/auth/login" \
   -H "Content-Type: application/json" \
-  -d "{\"username\":\"${USERNAME}\",\"password\":\"${PASSWORD}\"}")
+  -d "{\"username\":\"${USERNAME}\",\"nonce\":\"${NONCE}\",\"password_hash\":\"${PASSWORD_HASH}\"}")
 
 TOKEN=$(echo "$LOGIN_RESP" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('data',{}).get('token',''))")
 if [ -z "$TOKEN" ]; then

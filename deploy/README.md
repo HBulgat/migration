@@ -1,58 +1,52 @@
-# 服务迁移平台 - 部署指南
+# Migration 平台部署指南（Go v2）
 
-本目录包含用于部署“服务迁移平台”的 Docker Compose 配置文件。
+本目录包含 **Docker Compose 部署**、**Caddy 自动 HTTPS**、**Grafana 监控大盘**、**Demo 流量回放** 与 **高并发压测工具**。
 
-## 前置条件
+## 目录说明
 
-以下组件必须提前部署，并且能够被 Docker 网络访问到：
-1. **Nacos** (注册中心与配置中心)
-2. **MySQL** (数据库)
+| 文件 | 用途 |
+|---|---|
+| `docker-compose.yml` | 标准部署编排（`migration-server` + `migration-admin-ui`） |
+| `docker-compose.https.yml` | 远程服务器 HTTPS 叠加配置（Caddy 自动 Let's Encrypt 证书 + DuckDNS） |
+| `Caddyfile` | Caddy 反向代理规则（`/` → UI、`/api/*` 与 `/mcp` → `migration-server`） |
+| `.env.example` | 环境变量模板（复制为 `.env` 使用，已纳入 `.gitignore`） |
+| `deploy.sh` | 一键构建与启动脚本 |
+| `grafana/migration-dashboard.json` | Grafana 预置监控大盘（支持直接导入 Grafana Cloud 或本地 Grafana） |
+| `loadtest/main.go` | 纯 Go 高并发压测工具 |
+| `demo-traffic.sh` / `demo-traffic-loop.sh` | Go/Java Demo 种子规则初始化与持续流量生成脚本 |
 
-## 配置修改
+---
 
-你需要在 `deploy/.env` 中配置以下环境变量，确切指向您已部署的 Nacos 和 MySQL 实例：
+## 1. 本地 / 内网 Docker Compose 部署
 
-- `HOST_IP`: Docker 所在宿主机的真实 IP，例如 `192.168.1.100`
-- `MIGRATION_ADMIN_CONFIG_CENTER_SERVER_ADDR`: 例如 `host.docker.internal:8848` (Admin Nacos 地址)
-- `MIGRATION_DIFF_CONFIG_CENTER_SERVER_ADDR`: 例如 `host.docker.internal:8848` (Diff Nacos 地址)
-- `MIGRATION_ADMIN_AUTH_USERNAME`: Admin 系统默认管理员用户名 (Admin)
-- `MIGRATION_ADMIN_AUTH_PASSWORD`: Admin 系统默认管理员密码 (Admin)
-- `MIGRATION_ADMIN_AUTH_JWT_SECRET`: Admin 系统 JWT 签名密钥 (Admin)
-- `MIGRATION_ADMIN_AUTH_INTERNAL_TOKEN`: Admin 系统给内部调用的 Token (Admin)
-- `MIGRATION_DIFF_AUTH_INTERNAL_TOKEN`: Diff 系统给内部调用的 Token (Diff)
-- `SPRING_DATASOURCE_URL`: MySQL 的 JDBC URL 连接串，例如 `jdbc:mysql://host.docker.internal:3306/migration?...`
-- `SPRING_DATASOURCE_USERNAME`: MySQL 用户名
-- `SPRING_DATASOURCE_PASSWORD`: MySQL 密码
-
-> 当前部署方式会通过 `extra_hosts` 将 `host.docker.internal` 映射到 `HOST_IP`。如果宿主机 IP 发生变化，请同步更新 `deploy/.env` 并重建容器。
-
-## 构建与启动
-
-1. **编译打包项目**：
-   在启动服务之前，您必须先在项目根目录构建好所有后端服务的 JAR 包和前端：
-   ```bash
-   mvn clean package -DskipTests
-   ```
-
-2. **使用 Docker Compose 启动服务**：
-   在 `deploy` 目录下执行构建与启动命令：
-   ```bash
-   docker-compose up -d --build
-   ```
-
-## Accessing the Platform
-
-- **Admin UI 管理后台前端**: http://localhost
-- **Admin API 接口文档**: http://localhost:8080/doc.html (Knife4j)
-- **Diff API 接口文档**:  http://localhost:8081/doc.html (Knife4j)
-
-## 环境变量配置
-
-请复制 `.env.example` 文件并重命名为 `.env`，然后在其中填入实际的 Nacos 和 MySQL 连接信息。`.env` 包含敏感信息，已在 `.gitignore` 中配置忽略，不会提交到代码仓库中。
-
-## 停止服务
-
-当需要停止服务时，请在 `deploy` 目录下执行：
 ```bash
-docker-compose down
+cd deploy
+cp .env.example .env
+# 编辑 .env，设置 MySQL DSN（或 MIGRATION_USE_MEMORY_STORE=true）与强随机密钥
+./deploy.sh
 ```
+
+启动后访问：
+- 管理后台 UI：`http://localhost:8088`
+- 后端服务：`http://localhost:8080`（`/healthz`、`/mcp`、`/metrics`）
+
+## 2. 远程服务器自动 HTTPS 部署
+
+1. 在 `deploy/.env` 中填好 `MIGRATION_DOMAIN`、`DUCKDNS_SUBDOMAIN`、`DUCKDNS_TOKEN` 及强安全密钥。
+2. 放行云服务器 `80` / `443` 端口，执行：
+   ```bash
+   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.https.yml --env-file deploy/.env up -d --build
+   ```
+
+## 3. 零服务器 PaaS 一键部署（Render 等）
+
+仓库根目录的 [Dockerfile](../Dockerfile) 将 React UI 与 Go `migration-server` 打包为单个 ~25MB 镜像，并自动适配 PaaS 注入的 `PORT` 环境变量：
+1. 在 Render 新建 **Web Service（Docker）** 指向本仓库 `master` 分支。
+2. 配置环境变量：`MIGRATION_MODE=all`、`MIGRATION_AUTH_USERNAME`、`MIGRATION_AUTH_PASSWORD`、`MIGRATION_AUTH_JWT_SECRET`（>=32 字节）、`MIGRATION_AUTH_INTERNAL_TOKEN`，以及 `MIGRATION_MYSQL_DSN`（或 `MIGRATION_USE_MEMORY_STORE=true`）。
+
+## 4. 接入 Grafana Cloud 监控（零 Agent）
+
+1. 在 Grafana Cloud 中安装 **Metrics Endpoint** 集成并新建 Scrape Job：
+   - **URL**：`https://<你的域名>/metrics`
+   - **Authentication**：`Bearer`，填入 `MIGRATION_AUTH_INTERNAL_TOKEN`
+2. 在 **Dashboards → Import** 上传 `deploy/grafana/migration-dashboard.json` 即可。

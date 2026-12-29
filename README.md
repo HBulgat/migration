@@ -82,10 +82,10 @@ cd migration-admin-ui && pnpm install && pnpm dev
 
 - **本地 / 远程服务器 Docker Compose**（含 Caddy 自动 Let's Encrypt HTTPS 叠加配置）：
   ```bash
-  cp deploy/.env.go.example deploy/.env.go
-  docker compose -f deploy/docker-compose.go.yml up -d --build
+  cp deploy/.env.example deploy/.env
+  docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
   # 如需远程自动 HTTPS + DuckDNS：
-  docker compose -f deploy/docker-compose.go.yml -f deploy/docker-compose.https.yml up -d --build
+  docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.https.yml --env-file deploy/.env up -d --build
   ```
 - **零服务器一键上线（Render / Railway 等 PaaS）**：直接关联本仓库使用根目录 [Dockerfile](Dockerfile) 构建单容器镜像，配好 `MIGRATION_AUTH_*` 与 `MIGRATION_MYSQL_DSN`（或 `MIGRATION_USE_MEMORY_STORE=true`）即可获得自动 HTTPS 域名。
 

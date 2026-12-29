@@ -1,31 +1,25 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
 
-# Exit immediately if a command exits with a non-zero status
-set -e
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
 
-# Change to the root directory of the project (assuming the script is run from the 'deploy' directory)
-cd "$(dirname "$0")"
+if [ ! -f ".env" ]; then
+  echo "[deploy] .env not found, copying from .env.example ..."
+  cp .env.example .env
+fi
 
-echo "=========================================="
-echo "       Deploying Services (Docker)        "
-echo "=========================================="
+echo "[deploy] Building and starting migration-server + migration-admin-ui (Go v2)..."
+docker compose -f docker-compose.yml --env-file .env up -d --build
 
-# Stop existing containers if running
-echo "-> Stopping existing containers..."
-docker-compose down
+set -a
+source .env
+set +a
 
-# Pull latest images
-echo "-> Pulling latest multi-arch images..."
-docker-compose pull
-
-# Start new containers
-echo "-> Starting containers..."
-docker-compose up -d
-
-echo "=========================================="
-echo "          Deployment Complete!            "
-echo "=========================================="
-echo "Admin UI : http://localhost"
-echo "Admin API: http://localhost:8080/doc.html"
-echo "Diff API : http://localhost:8081/doc.html"
-echo "=========================================="
+echo ""
+echo "✅ Migration Go v2 deployed!"
+echo "   - Admin UI : http://localhost:${MIGRATION_UI_PORT:-8088}"
+echo "   - Server   : http://localhost:${MIGRATION_SERVER_PORT:-8080}"
+echo "   - Health   : http://localhost:${MIGRATION_SERVER_PORT:-8080}/healthz"
+echo "   - MCP      : http://localhost:${MIGRATION_SERVER_PORT:-8080}/mcp"
+echo "   - Metrics  : http://localhost:${MIGRATION_SERVER_PORT:-8080}/metrics (Bearer token required)"
