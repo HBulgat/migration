@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.burt.jmespath.Expression;
 import io.burt.jmespath.JmesPath;
 import io.burt.jmespath.jackson.JacksonRuntime;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -127,8 +128,21 @@ public class DefaultGrayMatcher implements GrayMatcher {
         }
 
         String subject = extractSubject(params);
-        int bucket = Math.floorMod(subject.hashCode(), 100);
+        int bucket = fnv1aBucket(subject);
         return bucket < percentage;
+    }
+
+    /**
+     * 使用与 Go SDK 一致的 FNV-1a 32-bit 哈希算法计算 [0, 99] 稳定桶位。
+     */
+    static int fnv1aBucket(String subject) {
+        int hash = 0x811c9dc5;
+        byte[] bytes = subject.getBytes(StandardCharsets.UTF_8);
+        for (byte b : bytes) {
+            hash ^= (b & 0xff);
+            hash *= 0x01000193;
+        }
+        return Integer.remainderUnsigned(hash, 100);
     }
 
     /**

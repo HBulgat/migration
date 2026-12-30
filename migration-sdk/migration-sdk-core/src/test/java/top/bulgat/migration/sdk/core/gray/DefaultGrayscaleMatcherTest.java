@@ -75,14 +75,27 @@ class DefaultGrayMatcherTest {
 
     @Test
     void match_shouldNotOverflowHashOnMinValueSubject() {
-        // "polygenelubricants".hashCode() == Integer.MIN_VALUE
+        // "polygenelubricants" FNV-1a 32-bit bucket == 87, NOT < 1
         GrayConfig rule = GrayConfig.builder()
                 .ruleType("PERCENTAGE")
                 .ruleValue("1")
                 .enable(true)
                 .build();
-        // floorMod(Integer.MIN_VALUE, 100) == 52, which is NOT < 1
         assertFalse(matcher.match(List.of(rule), Map.of("userId", "polygenelubricants")));
+    }
+
+    @Test
+    void match_shouldMatchGoSdkFnv1aBucketsExactly() {
+        // "u_vip_1" -> bucket 28; "user-1001" -> bucket 15 (aligned with Go SDK fnv.New32a)
+        GrayConfig pct29 = GrayConfig.builder().ruleType("PERCENTAGE").ruleValue("29").enable(true).build();
+        GrayConfig pct28 = GrayConfig.builder().ruleType("PERCENTAGE").ruleValue("28").enable(true).build();
+        assertTrue(matcher.match(List.of(pct29), Map.of("userId", "u_vip_1")));
+        assertFalse(matcher.match(List.of(pct28), Map.of("userId", "u_vip_1")));
+
+        GrayConfig pct16 = GrayConfig.builder().ruleType("PERCENTAGE").ruleValue("16").enable(true).build();
+        GrayConfig pct15 = GrayConfig.builder().ruleType("PERCENTAGE").ruleValue("15").enable(true).build();
+        assertTrue(matcher.match(List.of(pct16), Map.of("userId", "user-1001")));
+        assertFalse(matcher.match(List.of(pct15), Map.of("userId", "user-1001")));
     }
 
 //    @Test

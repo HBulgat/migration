@@ -192,9 +192,10 @@ public class MigrationClient implements AutoCloseable {
             Object[] args) {
         try {
             // 从配置中心拉取最新配置和灰度规则
-            MigrationConfig latestConfig = loadLatestConfig();
-            MigrationTaskStatus status = resolveStatus(latestConfig.getStatus());
-            List<GrayConfig> grayRules = loadGrayRules();
+            MigrationConfigLoader loader = new MigrationConfigLoader(config.getMigrationKey(), configClient);
+            MigrationConfig latestConfig = loader.loadLatestConfig();
+            MigrationTaskStatus status = loader.resolveStatus(latestConfig.getStatus());
+            List<GrayConfig> grayRules = loader.loadGrayRules();
 
             // 根据状态获取对应的策略
             MigrationStrategy strategy = strategyRegistry.getStrategy(status);
@@ -236,71 +237,6 @@ public class MigrationClient implements AutoCloseable {
         } catch (Exception ex) {
             // 发生其他未预期异常时，走降级方法
             return fallbackMethod.apply(args, ex);
-        }
-    }
-
-    /**
-     * 拉取最新的迁移任务配置信息，如果获取失败则默认降级为 OLD 状态。
-     *
-     * @return 最新的迁移配置
-     */
-    private MigrationConfig loadLatestConfig() {
-        try {
-            MigrationConfig latestConfig = configClient.getMigrationConfig(config.getMigrationKey());
-            if (latestConfig == null) {
-                return MigrationConfig.builder()
-                        .migrationKey(config.getMigrationKey())
-                        .status(MigrationTaskStatus.OLD.getCode())
-                        .build();
-            }
-            if (latestConfig.getMigrationKey() == null || latestConfig.getMigrationKey().isBlank()) {
-                latestConfig.setMigrationKey(config.getMigrationKey());
-            }
-            if (latestConfig.getStatus() == null) {
-                latestConfig.setStatus(MigrationTaskStatus.OLD.getCode());
-            }
-            return latestConfig;
-        } catch (Exception ex) {
-            log.warn("load 迁移配置 failed, fallback to OLD, migrationKey={}", config.getMigrationKey(), ex);
-            return MigrationConfig.builder()
-                    .migrationKey(config.getMigrationKey())
-                    .status(MigrationTaskStatus.OLD.getCode())
-                    .build();
-        }
-    }
-
-    /**
-     * 拉取灰度规则，如果获取失败或没有规则，则返回空列表。
-     *
-     * @return 灰度规则列表
-     */
-    private List<GrayConfig> loadGrayRules() {
-        try {
-            List<GrayConfig> rules = configClient.getGrayRules(config.getMigrationKey());
-            return rules == null ? Collections.emptyList() : rules;
-        } catch (Exception ex) {
-            log.warn("load 灰度规则 failed, migrationKey={}", config.getMigrationKey(), ex);
-            return Collections.emptyList();
-        }
-    }
-
-    /**
-     * 将配置的状态码解析为迁移状态枚举，解析失败时降级为 OLD。
-     *
-     * @param statusCode 状态码
-     * @return 解析后的迁移状态
-     */
-    private MigrationTaskStatus resolveStatus(Integer statusCode) {
-        if (statusCode == null) {
-            return MigrationTaskStatus.OLD;
-        }
-        try {
-            return MigrationTaskStatus.fromCode(statusCode);
-        } catch (Exception ex) {
-            log.warn("invalid migration status code, migrationKey={}, statusCode={}",
-                    config.getMigrationKey(),
-                    statusCode);
-            return MigrationTaskStatus.OLD;
         }
     }
 
