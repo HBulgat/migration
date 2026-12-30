@@ -1,4 +1,4 @@
-package handler
+package mcp
 
 import (
 	"context"
@@ -13,7 +13,7 @@ func (h *MCPHandler) registerAlertTemplateTools() {
 		Description: "List all alert message templates.",
 		InputSchema: objSchema(map[string]any{}),
 		Handler: func(ctx context.Context, args map[string]any) (any, error) {
-			return h.deps.ConfigStore.ListAlertTemplates(ctx)
+			return h.deps.AlertService.ListAlertTemplates(ctx)
 		},
 	})
 
@@ -39,20 +39,12 @@ func (h *MCPHandler) registerAlertTemplateTools() {
 			if err != nil {
 				return nil, err
 			}
-			ch := model.AlertChannel(strArg(args, "channel"))
-			if ch == "" {
-				ch = model.AlertChannelFeishu
-			}
-			tpl := &model.AlertTemplate{
+			return h.deps.AlertService.CreateAlertTemplate(ctx, &model.AlertTemplate{
 				TemplateKey: tk,
 				Name:        name,
-				Channel:     ch,
+				Channel:     model.AlertChannel(strArg(args, "channel")),
 				Template:    body,
-			}
-			if err := h.deps.ConfigStore.CreateAlertTemplate(ctx, tpl); err != nil {
-				return nil, err
-			}
-			return tpl, nil
+			})
 		},
 	})
 
@@ -70,23 +62,21 @@ func (h *MCPHandler) registerAlertTemplateTools() {
 			if err != nil {
 				return nil, err
 			}
-			existing, err := h.deps.ConfigStore.GetAlertTemplate(ctx, tk)
-			if err != nil {
-				return nil, err
-			}
+			var namePtr *string
 			if v := strArg(args, "name"); v != "" {
-				existing.Name = v
+				namePtr = &v
 			}
+			var chPtr *model.AlertChannel
 			if v := strArg(args, "channel"); v != "" {
-				existing.Channel = model.AlertChannel(v)
+				ch := model.AlertChannel(v)
+				chPtr = &ch
 			}
+			var bodyPtr *string
 			if _, ok := args["template"]; ok {
-				existing.Template = strArg(args, "template")
+				b := strArg(args, "template")
+				bodyPtr = &b
 			}
-			if err := h.deps.ConfigStore.UpdateAlertTemplate(ctx, existing); err != nil {
-				return nil, err
-			}
-			return existing, nil
+			return h.deps.AlertService.PatchAlertTemplate(ctx, tk, namePtr, chPtr, bodyPtr)
 		},
 	})
 }

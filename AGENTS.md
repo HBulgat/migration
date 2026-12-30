@@ -18,10 +18,11 @@
 
 - `Dockerfile`：根目录 All-in-One 多阶段镜像（打包 React UI + Go `migration-server`，自动适配 `PORT` 与 `MYSQL_*` 环境变量，适用于 Render / Zeabur 等 PaaS 一键部署）。
 - `migration-server/`：统一 Go 后端（无 `internal/` / `cmd/`，`main.go` 直接位于根目录）：
-  - `admin/`：`router.go` + `handler/`（按单资源独立文件：`auth_handler.go`、`task_handler.go`、`gray_rule_handler.go`、`diff_rule_handler.go`、`record_handler.go`、`alert_rule_handler.go`、`alert_template_handler.go`、`common.go`）
-  - `api/`：`router.go` + `handler/sdk_handler.go`（面向 SDK 的高速配置查询与 Diff 接入网关）
-  - `diff/`：`engine.go`（JSON Diff + CEL 沙箱）、`service.go`、`alert.go`（飞书告警 + 限流）、`handler/diff_handler.go`
-  - `mcp/`：`router.go` + `handler/`（`mcp_handler.go`、`args.go`、`resources.go`、`task_tools.go`、`gray_rule_tools.go`、`diff_rule_tools.go`、`record_tools.go`、`alert_rule_tools.go`、`alert_template_tools.go`）
+  - `admin/`：`router.go` + 平铺按单资源独立文件（`auth_handler.go`、`task_handler.go`、`gray_rule_handler.go`、`diff_rule_handler.go`、`record_handler.go`、`alert_rule_handler.go`、`alert_template_handler.go`、`common.go`）
+  - `api/`：`router.go` + `sdk_handler.go`（面向 SDK 的高速配置只读查询网关）
+  - `diff/`：`router.go` + `diff_handler.go` + `engine.go`（JSON Diff + CEL 沙箱）+ `service.go`
+  - `mcp/`：`router.go` + 平铺工具文件（`mcp_handler.go`、`args.go`、`resources.go`、`task_tools.go`、`gray_rule_tools.go`、`diff_rule_tools.go`、`record_tools.go`、`alert_rule_tools.go`、`alert_template_tools.go`）
+  - `service/`（统一应用服务层）、`auth/`（统一 JWT/InternalToken 鉴权）、`alert/`（独立告警分发与可插拔渠道发送器）
   - `config/`、`middleware/`、`metrics/`、`model/`、`store/configstore/`、`store/recordstore/`、`utils/`（ID 生成统一用 `github.com/google/uuid` `uuid.NewV7()`）
 - `migration-admin-ui/`：React 18 + Vite + Ant Design Pro + Monaco Editor 前端（包管理器用 `pnpm`）。
 - `migration-sdk/`：
@@ -76,7 +77,8 @@ cd migration-admin-ui && npx tsc -b && npx vitest run && npx vite build
 ## 硬性代码规范（必须遵守）
 
 1. **严格 TDD**：新增功能或修复缺陷前先在公开边界写失败测试（Red），再做最小实现（Green）。
-2. **禁止出现 `http.go` 大杂烩文件**：所有 HTTP/MCP 模块必须拆分为 `router.go`（只负责路由注册与依赖装配）+ 独立 `handler/` 子包（按单资源/单领域拆分 `*_handler.go` 或 `*_tools.go`），参照 `migration-server/admin/router.go`。
-3. **单文件行数限制**：Handler / Tool / Router 文件严格控制在 **300 行以内**，超长必须按资源拆分。
-4. **注释必须使用中文**：所有 Go 源码注释（包、类型、导出函数、关键逻辑）统一使用简洁清晰的中文。
-5. **协议约定**：JSON 字段一律 `snake_case`；`model.Result.Data` 不加 `omitempty`（确保空切片序列化为 `"data":[]` 而非缺失）；API 动作式路径，统一返回 `Result(code/message/data)` 与 `PageData`。
+2. **禁止未经允许模拟外部服务（死规则）**：测试代码里严禁在未经用户明确允许的情况下模拟（Mock/Fake/Stub）任何外部服务（如飞书 Webhook、MySQL、外部 HTTP API 等）；当测试需要真实外部服务或凭证时，必须先告知用户由用户提供真实环境/凭证，或征得用户同意后再决定测试方式。
+3. **禁止出现 `http.go` 大杂烩文件**：所有 HTTP/MCP 模块必须拆分为 `router.go`（只负责路由注册与依赖装配）+ 平铺按单资源/单领域拆分的 `*_handler.go` 或 `*_tools.go`（不保留多余的 `handler/` 子目录）。
+4. **单文件行数限制**：Handler / Tool / Router 文件严格控制在 **300 行以内**，超长必须按资源拆分。
+5. **注释必须使用中文**：所有 Go 源码注释（包、类型、导出函数、关键逻辑）统一使用简洁清晰的中文。
+6. **协议约定**：JSON 字段一律 `snake_case`；`model.Result.Data` 不加 `omitempty`（确保空切片序列化为 `"data":[]` 而非缺失）；API 动作式路径，统一返回 `Result(code/message/data)` 与 `PageData`。

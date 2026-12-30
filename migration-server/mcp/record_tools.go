@@ -1,4 +1,4 @@
-package handler
+package mcp
 
 import (
 	"context"
@@ -35,7 +35,7 @@ func (h *MCPHandler) registerRecordTools() {
 				b := false
 				filter.HasDiff = &b
 			}
-			return h.deps.RecordStore.List(ctx, filter)
+			return h.deps.RecordService.List(ctx, filter)
 		},
 	})
 
@@ -50,7 +50,7 @@ func (h *MCPHandler) registerRecordTools() {
 			if err != nil {
 				return nil, err
 			}
-			return h.deps.RecordStore.GetByID(ctx, id)
+			return h.deps.RecordService.Detail(ctx, id)
 		},
 	})
 
@@ -78,7 +78,7 @@ func (h *MCPHandler) registerRecordTools() {
 				}
 				end = t
 			}
-			return h.deps.RecordStore.Statistics(ctx, strArg(args, "migration_key"), start, end)
+			return h.deps.RecordService.Statistics(ctx, strArg(args, "migration_key"), start, end)
 		},
 	})
 }

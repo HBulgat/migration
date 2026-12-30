@@ -71,9 +71,9 @@ func setupAdminRouter(t *testing.T) *gin.Engine {
 
 	r := gin.New()
 	admin.RegisterRoutes(r, admin.Deps{
-		ConfigStore: cfgStore,
-		RecordStore: recStore,
-		DiffEngine:  eng,
+		ConfigStore:  cfgStore,
+		RecordStore:  recStore,
+		CELValidator: eng,
 		Auth: admin.AuthConfig{
 			Username:      "admin",
 			Password:      "secret123",

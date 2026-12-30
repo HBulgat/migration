@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { DiffEditor } from '@monaco-editor/react';
 import {
   CopyOutlined,
@@ -47,14 +48,15 @@ function parseDiffItems(raw?: string): DiffItem[] {
 type DiffFilter = 'all' | 'diff' | 'clean';
 
 export default function DiffRecordPage() {
+  const [searchParams] = useSearchParams();
   const [records, setRecords] = useState<DiffRecord[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
   const [loading, setLoading] = useState(false);
 
-  const [migrationKey, setMigrationKey] = useState('');
-  const [traceId, setTraceId] = useState('');
+  const [migrationKey, setMigrationKey] = useState(() => searchParams.get('migration_key') ?? '');
+  const [traceId, setTraceId] = useState(() => searchParams.get('trace_id') ?? '');
   const [diffFilter, setDiffFilter] = useState<DiffFilter>('all');
 
   const [detail, setDetail] = useState<DiffRecord | null>(null);

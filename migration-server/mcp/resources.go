@@ -1,4 +1,4 @@
-package handler
+package mcp
 
 import (
 	"context"
@@ -13,7 +13,7 @@ func (h *MCPHandler) registerAllResources() {
 		Description: "JSON list of all configured migration tasks and their current stage (1-7).",
 		MimeType:    "application/json",
 		Reader: func(ctx context.Context) (any, error) {
-			return h.deps.ConfigStore.ListTasks(ctx)
+			return h.deps.TaskService.ListAll(ctx)
 		},
 	})
 	h.addResource(resourceDefinition{
@@ -22,7 +22,7 @@ func (h *MCPHandler) registerAllResources() {
 		Description: "Aggregated diff comparison counts, diff rate, and average latencies across all tasks.",
 		MimeType:    "application/json",
 		Reader: func(ctx context.Context) (any, error) {
-			return h.deps.RecordStore.Statistics(ctx, "", time.Time{}, time.Time{})
+			return h.deps.RecordService.Statistics(ctx, "", time.Time{}, time.Time{})
 		},
 	})
 }

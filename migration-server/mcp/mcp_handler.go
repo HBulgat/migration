@@ -1,4 +1,4 @@
-package handler
+package mcp
 
 import (
 	"context"
@@ -7,25 +7,24 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/HBulgat/migration-server/diff"
-	"github.com/HBulgat/migration-server/middleware"
-	"github.com/HBulgat/migration-server/store/configstore"
-	"github.com/HBulgat/migration-server/store/recordstore"
+	"github.com/HBulgat/migration-server/service"
 	"github.com/gin-gonic/gin"
 )
 
-// Deps 封装内置远程 MCP 服务所需的进程内依赖。
-type Deps struct {
-	ConfigStore    configstore.Store
-	RecordStore    recordstore.Store
-	DiffEngine     *diff.Engine
-	TokenBlacklist *middleware.TokenBlacklist
-	JWTSecret      string
-	InternalToken  string
-	Version        string
+// HandlerDeps 封装 MCP 处理器所需的应用服务与服务元信息（不包含传输层鉴权配置）。
+type HandlerDeps struct {
+	TaskService   *service.TaskService
+	RuleService   *service.RuleService
+	AlertService  *service.AlertService
+	RecordService *service.RecordService
+	ServiceName   string
+	Version       string
 }
 
-const defaultProtocolVersion = "2025-03-26"
+const (
+	defaultProtocolVersion = "2025-03-26"
+	defaultServiceName     = "bulgat.migration.admin"
+)
 
 // toolDefinition 描述单个 MCP 工具的名称、参数 Schema 与处理函数。
 type toolDefinition struct {
@@ -44,16 +43,23 @@ type resourceDefinition struct {
 	Reader      func(ctx context.Context) (any, error)
 }
 
-// mcpHandler 处理 MCP JSON-RPC 2.0 请求解析、方法分发与工具调用。
+// MCPHandler 处理 MCP JSON-RPC 2.0 请求解析、方法分发与工具调用。
 type MCPHandler struct {
-	deps      Deps
+	deps      HandlerDeps
 	tools     []toolDefinition
 	toolMap   map[string]toolDefinition
 	resources []resourceDefinition
 	resMap    map[string]resourceDefinition
 }
 
-func NewMCPHandler(deps Deps) *MCPHandler {
+// NewMCPHandler 创建 MCP JSON-RPC 处理器并注册全部工具与只读资源。
+func NewMCPHandler(deps HandlerDeps) *MCPHandler {
+	if deps.ServiceName == "" {
+		deps.ServiceName = defaultServiceName
+	}
+	if deps.Version == "" {
+		deps.Version = "2.0.0"
+	}
 	h := &MCPHandler{
 		deps:    deps,
 		toolMap: make(map[string]toolDefinition),
@@ -140,7 +146,7 @@ func (h *MCPHandler) dispatch(ctx context.Context, req jsonRPCRequest) jsonRPCRe
 					"resources": map[string]any{"subscribe": false, "listChanged": false},
 				},
 				"serverInfo": map[string]any{
-					"name":    "bulgat.migration.admin",
+					"name":    h.deps.ServiceName,
 					"version": h.deps.Version,
 				},
 			},

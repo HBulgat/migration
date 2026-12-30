@@ -11,10 +11,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/HBulgat/migration-server/alert"
 	"github.com/HBulgat/migration-server/metrics"
 	"github.com/HBulgat/migration-server/model"
-	"github.com/HBulgat/migration-server/store/configstore"
-	"github.com/HBulgat/migration-server/store/recordstore"
 	"github.com/HBulgat/migration-server/utils"
 )
 
@@ -23,6 +22,22 @@ const (
 	MaxBatchSize          = 200
 	MaxJSONPayloadLength  = 2 * 1024 * 1024
 )
+
+// RuleReader 定义 Diff 执行所需的最小规则只读接口。
+type RuleReader interface {
+	ListDiffRules(ctx context.Context, migrationKey string) ([]*model.DiffRule, error)
+}
+
+// RecordWriter 定义 Diff 记录持久化所需的最小写入接口。
+type RecordWriter interface {
+	Save(ctx context.Context, rec *model.DiffRecord) error
+	SaveBatch(ctx context.Context, recs []*model.DiffRecord) error
+}
+
+// AlertNotifier 定义异步告警通知边界，解耦具体告警分发实现。
+type AlertNotifier interface {
+	Dispatch(event *alert.Event)
+}
 
 type ExecuteRequest struct {
 	MigrationKey      string `json:"migration_key"`
@@ -47,22 +62,23 @@ type ExecuteRequest struct {
 // Service 编排规则加载、Diff 比对执行、记录落库与异步告警分发。
 type Service struct {
 	engine           *Engine
-	configStore      configstore.Store
-	recordStore      recordstore.Store
-	alerts           *AlertDispatcher
+	ruleReader       RuleReader
+	recordWriter     RecordWriter
+	alerts           AlertNotifier
 	workers          int
 	noDiffSampleRate float64
 }
 
-func NewService(engine *Engine, cfgStore configstore.Store, recStore recordstore.Store, alerts *AlertDispatcher) *Service {
+// NewService 创建 Diff 比对编排服务。
+func NewService(engine *Engine, ruleReader RuleReader, recordWriter RecordWriter, alerts AlertNotifier) *Service {
 	workers := runtime.NumCPU()
 	if workers < 2 {
 		workers = 2
 	}
 	return &Service{
 		engine:           engine,
-		configStore:      cfgStore,
-		recordStore:      recStore,
+		ruleReader:       ruleReader,
+		recordWriter:     recordWriter,
 		alerts:           alerts,
 		workers:          workers,
 		noDiffSampleRate: 1.0,
@@ -97,12 +113,13 @@ func (s *Service) shouldPersist(req *ExecuteRequest, res *Result) bool {
 	return rand.Float64() < s.noDiffSampleRate
 }
 
+// Execute 执行单条新旧响应比对、指标记录、采样落库与异步告警。
 func (s *Service) Execute(ctx context.Context, req *ExecuteRequest) (*Result, error) {
 	if err := validateExecuteRequest(req); err != nil {
 		return nil, err
 	}
 	start := time.Now()
-	rules, _ := s.configStore.ListDiffRules(ctx, req.MigrationKey)
+	rules, _ := s.ruleReader.ListDiffRules(ctx, req.MigrationKey)
 	res, err := s.engine.Execute(req.OldJSON, req.NewJSON, rules)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", model.ErrInvalidParam, err)
@@ -114,16 +131,17 @@ func (s *Service) Execute(ctx context.Context, req *ExecuteRequest) (*Result, er
 	}
 	if s.shouldPersist(req, res) {
 		rec := buildRecord(req, res)
-		if err := s.recordStore.Save(ctx, rec); err != nil {
+		if err := s.recordWriter.Save(ctx, rec); err != nil {
 			return nil, err
 		}
 	}
 	if s.alerts != nil {
-		s.alerts.Dispatch(toAlertEvent(req), res)
+		s.alerts.Dispatch(toAlertEvent(req, res))
 	}
 	return res, nil
 }
 
+// ExecuteBatch 并发执行一批 Diff 比对请求并批量落库。
 func (s *Service) ExecuteBatch(ctx context.Context, reqs []*ExecuteRequest) ([]*Result, error) {
 	if len(reqs) == 0 {
 		return []*Result{}, nil
@@ -148,7 +166,7 @@ func (s *Service) ExecuteBatch(ctx context.Context, reqs []*ExecuteRequest) ([]*
 				errs[idx] = err
 				return
 			}
-			rules, _ := s.configStore.ListDiffRules(ctx, r.MigrationKey)
+			rules, _ := s.ruleReader.ListDiffRules(ctx, r.MigrationKey)
 			res, err := s.engine.Execute(r.OldJSON, r.NewJSON, rules)
 			if err != nil {
 				errs[idx] = fmt.Errorf("%w: %v", model.ErrInvalidParam, err)
@@ -172,13 +190,13 @@ func (s *Service) ExecuteBatch(ctx context.Context, reqs []*ExecuteRequest) ([]*
 		}
 	}
 	if len(toSave) > 0 {
-		if err := s.recordStore.SaveBatch(ctx, toSave); err != nil {
+		if err := s.recordWriter.SaveBatch(ctx, toSave); err != nil {
 			return nil, err
 		}
 	}
 	if s.alerts != nil {
 		for i, req := range reqs {
-			s.alerts.Dispatch(toAlertEvent(req), results[i])
+			s.alerts.Dispatch(toAlertEvent(req, results[i]))
 		}
 	}
 	return results, nil
@@ -246,10 +264,12 @@ func buildRecord(req *ExecuteRequest, res *Result) *model.DiffRecord {
 	}
 }
 
-func toAlertEvent(req *ExecuteRequest) *AlertEvent {
-	return &AlertEvent{
+func toAlertEvent(req *ExecuteRequest, res *Result) *alert.Event {
+	return &alert.Event{
 		MigrationKey:    req.MigrationKey,
 		TraceID:         req.TraceID,
+		HasDiff:         res.HasDiff,
+		DiffItems:       res.Items,
 		OldSuccess:      req.OldSuccess,
 		NewSuccess:      req.NewSuccess,
 		OldErrorMessage: req.OldErrorMessage,
@@ -261,6 +281,7 @@ func toAlertEvent(req *ExecuteRequest) *AlertEvent {
 	}
 }
 
+// IsInvalidParam 判断错误是否属于非法参数类领域错误。
 func IsInvalidParam(err error) bool {
 	return errors.Is(err, model.ErrInvalidParam)
 }

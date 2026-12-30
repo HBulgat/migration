@@ -1,37 +1,37 @@
-package handler
+package mcp
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/HBulgat/migration-server/model"
-	"github.com/HBulgat/migration-server/utils"
 )
 
-// registerGrayRuleTools 注册灰度规则管理相关的 MCP 工具。
-func (h *MCPHandler) registerGrayRuleTools() {
+// registerDiffRuleTools 注册 Diff 规则管理相关的 MCP 工具。
+func (h *MCPHandler) registerDiffRuleTools() {
 	h.addTool(toolDefinition{
-		Name:        "migration_gray_rule_list",
-		Description: "List all grayscale rules for a migration task.",
+		Name:        "migration_diff_rule_list",
+		Description: "List all diff rules for a migration task.",
 		InputSchema: objSchema(map[string]any{"migration_key": map[string]any{"type": "string"}}, "migration_key"),
 		Handler: func(ctx context.Context, args map[string]any) (any, error) {
 			k, err := reqStrArg(args, "migration_key")
 			if err != nil {
 				return nil, err
 			}
-			return h.deps.ConfigStore.ListGrayRules(ctx, k)
+			return h.deps.RuleService.ListDiffRules(ctx, k)
 		},
 	})
 
 	h.addTool(toolDefinition{
-		Name:        "migration_gray_rule_create",
-		Description: "Create a grayscale rule. rule_type: PERCENTAGE (0-100), WHITELIST (JSON string array), BLACKLIST (JSON string array), or EXPRESSION (JMESPath).",
+		Name:        "migration_diff_rule_create",
+		Description: "Create a diff rule. rule_type: IGNORE, TOLERANCE (numeric abs tolerance), SORT (array sort key), SCRIPT (CEL expression returning true to ignore; vars: oldValue, newValue, fieldPath, diffType).",
 		InputSchema: objSchema(map[string]any{
 			"migration_key": map[string]any{"type": "string"},
-			"rule_type":     map[string]any{"type": "string", "enum": []string{"PERCENTAGE", "WHITELIST", "BLACKLIST", "EXPRESSION"}},
+			"rule_type":     map[string]any{"type": "string", "enum": []string{"IGNORE", "TOLERANCE", "SORT", "SCRIPT"}},
+			"field_path":    map[string]any{"type": "string"},
 			"rule_value":    map[string]any{"type": "string"},
+			"weight":        map[string]any{"type": "integer"},
 			"enable":        map[string]any{"type": "boolean"},
-		}, "migration_key", "rule_type", "rule_value"),
+		}, "migration_key", "rule_type", "field_path"),
 		Handler: func(ctx context.Context, args map[string]any) (any, error) {
 			k, err := reqStrArg(args, "migration_key")
 			if err != nil {
@@ -41,34 +41,33 @@ func (h *MCPHandler) registerGrayRuleTools() {
 			if err != nil {
 				return nil, err
 			}
-			rv, err := reqStrArg(args, "rule_value")
+			fp, err := reqStrArg(args, "field_path")
 			if err != nil {
 				return nil, err
 			}
-			rule := &model.GrayRule{
-				RuleID:       utils.NewID("gr"),
+			return h.deps.RuleService.CreateDiffRule(ctx, &model.DiffRule{
 				MigrationKey: k,
-				RuleType:     model.GrayRuleType(rt),
-				RuleValue:    rv,
+				RuleType:     model.DiffRuleType(rt),
+				FieldPath:    fp,
+				RuleValue:    strArg(args, "rule_value"),
+				Weight:       intArg(args, "weight", 10),
 				Enable:       boolArg(args, "enable", true),
-			}
-			if err := h.deps.ConfigStore.CreateGrayRule(ctx, rule); err != nil {
-				return nil, err
-			}
-			return rule, nil
+			})
 		},
 	})
 
 	h.addTool(toolDefinition{
-		Name:        "migration_gray_rule_update",
-		Description: "Update an existing grayscale rule.",
+		Name:        "migration_diff_rule_update",
+		Description: "Update an existing diff rule.",
 		InputSchema: objSchema(map[string]any{
 			"migration_key": map[string]any{"type": "string"},
 			"rule_id":       map[string]any{"type": "string"},
-			"rule_type":     map[string]any{"type": "string", "enum": []string{"PERCENTAGE", "WHITELIST", "BLACKLIST", "EXPRESSION"}},
+			"rule_type":     map[string]any{"type": "string", "enum": []string{"IGNORE", "TOLERANCE", "SORT", "SCRIPT"}},
+			"field_path":    map[string]any{"type": "string"},
 			"rule_value":    map[string]any{"type": "string"},
+			"weight":        map[string]any{"type": "integer"},
 			"enable":        map[string]any{"type": "boolean"},
-		}, "migration_key", "rule_id", "rule_type", "rule_value"),
+		}, "migration_key", "rule_id", "rule_type", "field_path"),
 		Handler: func(ctx context.Context, args map[string]any) (any, error) {
 			k, err := reqStrArg(args, "migration_key")
 			if err != nil {
@@ -82,27 +81,25 @@ func (h *MCPHandler) registerGrayRuleTools() {
 			if err != nil {
 				return nil, err
 			}
-			rv, err := reqStrArg(args, "rule_value")
+			fp, err := reqStrArg(args, "field_path")
 			if err != nil {
 				return nil, err
 			}
-			rule := &model.GrayRule{
+			return h.deps.RuleService.UpdateDiffRule(ctx, &model.DiffRule{
 				RuleID:       id,
 				MigrationKey: k,
-				RuleType:     model.GrayRuleType(rt),
-				RuleValue:    rv,
+				RuleType:     model.DiffRuleType(rt),
+				FieldPath:    fp,
+				RuleValue:    strArg(args, "rule_value"),
+				Weight:       intArg(args, "weight", 10),
 				Enable:       boolArg(args, "enable", true),
-			}
-			if err := h.deps.ConfigStore.UpdateGrayRule(ctx, rule); err != nil {
-				return nil, err
-			}
-			return rule, nil
+			})
 		},
 	})
 
 	h.addTool(toolDefinition{
-		Name:        "migration_gray_rule_enable",
-		Description: "Enable or disable a grayscale rule.",
+		Name:        "migration_diff_rule_enable",
+		Description: "Enable or disable a diff rule.",
 		InputSchema: objSchema(map[string]any{
 			"migration_key": map[string]any{"type": "string"},
 			"rule_id":       map[string]any{"type": "string"},
@@ -117,26 +114,13 @@ func (h *MCPHandler) registerGrayRuleTools() {
 			if err != nil {
 				return nil, err
 			}
-			rules, err := h.deps.ConfigStore.ListGrayRules(ctx, k)
-			if err != nil {
-				return nil, err
-			}
-			for _, r := range rules {
-				if r.RuleID == id {
-					r.Enable = boolArg(args, "enable", true)
-					if err := h.deps.ConfigStore.UpdateGrayRule(ctx, r); err != nil {
-						return nil, err
-					}
-					return r, nil
-				}
-			}
-			return nil, fmt.Errorf("gray rule not found: %s", id)
+			return h.deps.RuleService.UpdateDiffRuleEnable(ctx, k, id, boolArg(args, "enable", true))
 		},
 	})
 
 	h.addTool(toolDefinition{
-		Name:        "migration_gray_rule_delete",
-		Description: "Delete a grayscale rule.",
+		Name:        "migration_diff_rule_delete",
+		Description: "Delete a diff rule.",
 		InputSchema: objSchema(map[string]any{
 			"migration_key": map[string]any{"type": "string"},
 			"rule_id":       map[string]any{"type": "string"},
@@ -150,7 +134,7 @@ func (h *MCPHandler) registerGrayRuleTools() {
 			if err != nil {
 				return nil, err
 			}
-			if err := h.deps.ConfigStore.DeleteGrayRule(ctx, k, id); err != nil {
+			if err := h.deps.RuleService.DeleteDiffRule(ctx, k, id); err != nil {
 				return nil, err
 			}
 			return map[string]any{"deleted": id}, nil

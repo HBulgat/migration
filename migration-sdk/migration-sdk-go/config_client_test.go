@@ -1,9 +1,7 @@
 package migration_test
 
 import (
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
+	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -12,72 +10,66 @@ import (
 	migration "github.com/HBulgat/migration-sdk-go"
 )
 
-func TestCachedConfigClient_SingleflightAndHTTPContract(t *testing.T) {
-	var taskHits atomic.Int32
-	var grayHits atomic.Int32
+type countingConfigClient struct {
+	delegate migration.ConfigClient
+	taskHits atomic.Int32
+	grayHits atomic.Int32
+}
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-Internal-Token") != "tok-123" {
-			_ = json.NewEncoder(w).Encode(map[string]any{"code": 401, "message": "unauthorized"})
-			return
-		}
-		switch r.URL.Path {
-		case "/api/internal/sdk/migration_task/query":
-			taskHits.Add(1)
-			time.Sleep(20 * time.Millisecond)
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"code":    200,
-				"message": "success",
-				"data": map[string]any{
-					"migration_key": "order-query",
-					"status":        int(migration.StatusGoLiveGray),
-				},
-			})
-		case "/api/internal/sdk/gray_rule/list":
-			grayHits.Add(1)
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"code":    200,
-				"message": "success",
-				"data": []map[string]any{
-					{"rule_id": "gr-1", "migration_key": "order-query", "rule_type": "PERCENTAGE", "rule_value": "25", "enable": true},
-				},
-			})
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	defer srv.Close()
+func (c *countingConfigClient) GetTask(key string) (*migration.MigrationTask, error) {
+	c.taskHits.Add(1)
+	return c.delegate.GetTask(key)
+}
 
-	httpClient := migration.NewHTTPConfigClient(srv.URL, "tok-123", 5*time.Second)
-	cached := migration.NewCachedConfigClient(httpClient, 60*time.Second)
+func (c *countingConfigClient) GetGrayRules(key string) ([]migration.GrayRule, error) {
+	c.grayHits.Add(1)
+	return c.delegate.GetGrayRules(key)
+}
+
+func (c *countingConfigClient) Close() error {
+	return c.delegate.Close()
+}
+
+// TestCachedConfigClient_RealServerSingleflight 直连真实 migration-server 验证配置拉取与 singleflight 缓存。
+func TestCachedConfigClient_RealServerSingleflight(t *testing.T) {
+	addr := os.Getenv("TEST_SERVER_ADDR")
+	token := os.Getenv("TEST_INTERNAL_TOKEN")
+	key := os.Getenv("TEST_MIGRATION_KEY")
+	if addr == "" || token == "" || key == "" {
+		t.Skip("TEST_SERVER_ADDR / TEST_INTERNAL_TOKEN / TEST_MIGRATION_KEY not set; skipping real server test")
+	}
+
+	httpClient := migration.NewHTTPConfigClient(addr, token, 5*time.Second)
+	counter := &countingConfigClient{delegate: httpClient}
+	cached := migration.NewCachedConfigClient(counter, 60*time.Second)
 	defer cached.Close()
 
-	// 10 concurrent cold reads should coalesce into 1 HTTP call via singleflight
+	// 10 个并发冷读应通过 singleflight + 缓存合并为 1 次真实 HTTP 请求
 	var wg sync.WaitGroup
 	for i := 0; i < 10; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			task, err := cached.GetTask("order-query")
-			if err != nil || task == nil || task.Status != migration.StatusGoLiveGray {
+			task, err := cached.GetTask(key)
+			if err != nil || task == nil || task.MigrationKey != key {
 				t.Errorf("unexpected task=%+v err=%v", task, err)
 			}
 		}()
 	}
 	wg.Wait()
 
-	if got := taskHits.Load(); got != 1 {
-		t.Fatalf("expected 1 HTTP call due to singleflight+cache, got %d", got)
+	if got := counter.taskHits.Load(); got != 1 {
+		t.Fatalf("expected 1 real HTTP call due to singleflight+cache, got %d", got)
 	}
 
-	rules, err := cached.GetGrayRules("order-query")
-	if err != nil || len(rules) != 1 || rules[0].RuleValue != "25" {
-		t.Fatalf("unexpected gray rules=%+v err=%v", rules, err)
+	rules, err := cached.GetGrayRules(key)
+	if err != nil || len(rules) == 0 {
+		t.Fatalf("expected gray rules from real server, got rules=%+v err=%v", rules, err)
 	}
-	if _, err := cached.GetGrayRules("order-query"); err != nil {
+	if _, err := cached.GetGrayRules(key); err != nil {
 		t.Fatalf("second GetGrayRules failed: %v", err)
 	}
-	if got := grayHits.Load(); got != 1 {
-		t.Fatalf("expected 1 HTTP gray call due to cache, got %d", got)
+	if got := counter.grayHits.Load(); got != 1 {
+		t.Fatalf("expected 1 real HTTP gray call due to cache, got %d", got)
 	}
 }

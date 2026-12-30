@@ -1,11 +1,9 @@
-package handler
+package mcp
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/HBulgat/migration-server/model"
-	"github.com/HBulgat/migration-server/utils"
 )
 
 // registerAlertRuleTools 注册告警规则管理相关的 MCP 工具。
@@ -19,7 +17,7 @@ func (h *MCPHandler) registerAlertRuleTools() {
 			if err != nil {
 				return nil, err
 			}
-			return h.deps.ConfigStore.ListAlertRules(ctx, k)
+			return h.deps.AlertService.ListAlertRules(ctx, k)
 		},
 	})
 
@@ -43,23 +41,14 @@ func (h *MCPHandler) registerAlertRuleTools() {
 			if err != nil {
 				return nil, err
 			}
-			ch := model.AlertChannel(strArg(args, "channel"))
-			if ch == "" {
-				ch = model.AlertChannelFeishu
-			}
-			rule := &model.AlertRule{
-				RuleID:       utils.NewID("ar"),
+			return h.deps.AlertService.CreateAlertRule(ctx, &model.AlertRule{
 				MigrationKey: k,
 				Name:         name,
-				Channel:      ch,
+				Channel:      model.AlertChannel(strArg(args, "channel")),
 				TemplateKey:  strArg(args, "template_key"),
 				Receivers:    strSliceArg(args, "receivers"),
 				Enable:       boolArg(args, "enable", true),
-			}
-			if err := h.deps.ConfigStore.CreateAlertRule(ctx, rule); err != nil {
-				return nil, err
-			}
-			return rule, nil
+			})
 		},
 	})
 
@@ -84,23 +73,15 @@ func (h *MCPHandler) registerAlertRuleTools() {
 			if err != nil {
 				return nil, err
 			}
-			ch := model.AlertChannel(strArg(args, "channel"))
-			if ch == "" {
-				ch = model.AlertChannelFeishu
-			}
-			rule := &model.AlertRule{
+			return h.deps.AlertService.UpdateAlertRule(ctx, &model.AlertRule{
 				RuleID:       id,
 				MigrationKey: k,
 				Name:         strArg(args, "name"),
-				Channel:      ch,
+				Channel:      model.AlertChannel(strArg(args, "channel")),
 				TemplateKey:  strArg(args, "template_key"),
 				Receivers:    strSliceArg(args, "receivers"),
 				Enable:       boolArg(args, "enable", true),
-			}
-			if err := h.deps.ConfigStore.UpdateAlertRule(ctx, rule); err != nil {
-				return nil, err
-			}
-			return rule, nil
+			})
 		},
 	})
 
@@ -121,20 +102,7 @@ func (h *MCPHandler) registerAlertRuleTools() {
 			if err != nil {
 				return nil, err
 			}
-			rules, err := h.deps.ConfigStore.ListAlertRules(ctx, k)
-			if err != nil {
-				return nil, err
-			}
-			for _, r := range rules {
-				if r.RuleID == id {
-					r.Enable = boolArg(args, "enable", true)
-					if err := h.deps.ConfigStore.UpdateAlertRule(ctx, r); err != nil {
-						return nil, err
-					}
-					return r, nil
-				}
-			}
-			return nil, fmt.Errorf("alert rule not found: %s", id)
+			return h.deps.AlertService.UpdateAlertRuleEnable(ctx, k, id, boolArg(args, "enable", true))
 		},
 	})
 
@@ -154,7 +122,7 @@ func (h *MCPHandler) registerAlertRuleTools() {
 			if err != nil {
 				return nil, err
 			}
-			if err := h.deps.ConfigStore.DeleteAlertRule(ctx, k, id); err != nil {
+			if err := h.deps.AlertService.DeleteAlertRule(ctx, k, id); err != nil {
 				return nil, err
 			}
 			return map[string]any{"deleted": id}, nil

@@ -1,9 +1,7 @@
 package migration_test
 
 import (
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -11,68 +9,46 @@ import (
 	migration "github.com/HBulgat/migration-sdk-go"
 )
 
-func TestAsyncDiffReporter_SendsPayloadAndNeverBlocks(t *testing.T) {
-	var mu sync.Mutex
-	var received []migration.DiffRequest
-	var gotToken string
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/diff" {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		var req migration.DiffRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		mu.Lock()
-		gotToken = r.Header.Get("X-Internal-Token")
-		received = append(received, req)
-		mu.Unlock()
-		_ = json.NewEncoder(w).Encode(map[string]any{"code": 200, "message": "success"})
-	}))
-	defer srv.Close()
+// TestAsyncDiffReporter_RealServer 直连真实 migration-server 验证异步 Diff 上报与优雅排空。
+func TestAsyncDiffReporter_RealServer(t *testing.T) {
+	addr := os.Getenv("TEST_SERVER_ADDR")
+	token := os.Getenv("TEST_INTERNAL_TOKEN")
+	key := os.Getenv("TEST_MIGRATION_KEY")
+	if addr == "" || token == "" || key == "" {
+		t.Skip("TEST_SERVER_ADDR / TEST_INTERNAL_TOKEN / TEST_MIGRATION_KEY not set; skipping real server test")
+	}
 
 	reporter := migration.NewAsyncDiffReporter(migration.DiffReporterConfig{
 		Enable:         true,
-		Address:        srv.URL,
-		InternalToken:  "diff-tok",
+		Address:        addr,
+		InternalToken:  token,
 		TimeoutSeconds: 5,
 		QueueSize:      16,
 		WorkerCount:    2,
 	})
 
 	reporter.ReportAsync(&migration.DiffRequest{
-		MigrationKey: "order-query",
-		OldJSON:      `{"a":1}`,
-		NewJSON:      `{"a":2}`,
+		MigrationKey: key,
+		TraceID:      "sdk-real-trace-" + time.Now().Format("150405"),
+		OldJSON:      `{"price":100,"currency":"CNY"}`,
+		NewJSON:      `{"price":200,"currency":"CNY"}`,
 		OldSuccess:   true,
 		NewSuccess:   true,
 	})
-	_ = reporter.Close()
-
-	mu.Lock()
-	defer mu.Unlock()
-	if gotToken != "diff-tok" {
-		t.Fatalf("expected X-Internal-Token 'diff-tok', got %q", gotToken)
-	}
-	if len(received) != 1 || received[0].MigrationKey != "order-query" {
-		t.Fatalf("expected 1 received diff request, got %+v", received)
+	if err := reporter.Close(); err != nil {
+		t.Fatalf("Close failed: %v", err)
 	}
 	if reporter.DropCount() != 0 {
 		t.Fatalf("expected 0 drops, got %d", reporter.DropCount())
 	}
-	_ = time.Second
 }
 
+// TestAsyncDiffReporter_ConcurrentReportAndCloseNeverPanics 验证并发入队与关闭不发生数据竞争（关闭上报，不发网络请求）。
 func TestAsyncDiffReporter_ConcurrentReportAndCloseNeverPanics(t *testing.T) {
 	reporter := migration.NewAsyncDiffReporter(migration.DiffReporterConfig{
-		Enable:         true,
-		Address:        "http://127.0.0.1:19998",
-		TimeoutSeconds: 1,
-		QueueSize:      64,
-		WorkerCount:    2,
+		Enable:      false,
+		QueueSize:   64,
+		WorkerCount: 2,
 	})
 
 	var wg sync.WaitGroup

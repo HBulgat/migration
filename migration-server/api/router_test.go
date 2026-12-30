@@ -10,36 +10,27 @@ import (
 	"time"
 
 	"github.com/HBulgat/migration-server/api"
-	"github.com/HBulgat/migration-server/diff"
 	"github.com/HBulgat/migration-server/model"
 	"github.com/HBulgat/migration-server/store/configstore"
-	"github.com/HBulgat/migration-server/store/recordstore"
 	"github.com/gin-gonic/gin"
 )
 
-func setupAPIRouter(t *testing.T) (*gin.Engine, configstore.Store, recordstore.Store) {
+func setupAPIRouter(t *testing.T) (*gin.Engine, configstore.Store) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
 	cfgStore := configstore.NewCachedStore(configstore.NewMemoryStore(), 10*time.Second)
-	recStore := recordstore.NewMemoryStore()
-	eng, err := diff.NewEngine()
-	if err != nil {
-		t.Fatalf("NewEngine failed: %v", err)
-	}
-	diffSvc := diff.NewService(eng, cfgStore, recStore, nil)
 
 	r := gin.New()
 	api.RegisterRoutes(r, api.Deps{
 		ConfigStore:   cfgStore,
-		DiffService:   diffSvc,
 		InternalToken: "secret-sdk-token",
 	})
-	return r, cfgStore, recStore
+	return r, cfgStore
 }
 
 func TestSDKAPI_AuthAndConfigEndpoints(t *testing.T) {
-	r, cfgStore, _ := setupAPIRouter(t)
+	r, cfgStore := setupAPIRouter(t)
 	ctx := context.Background()
 
 	_ = cfgStore.CreateTask(ctx, &model.MigrationTask{
@@ -101,35 +92,4 @@ func TestSDKAPI_AuthAndConfigEndpoints(t *testing.T) {
 			t.Fatalf("unexpected gray response: %+v", grayResp)
 		}
 	})
-}
-
-func TestSDKAPI_DiffEndpoints(t *testing.T) {
-	r, _, recStore := setupAPIRouter(t)
-
-	body := `{
-		"migration_key":"order-query",
-		"trace_id":"trace-abc",
-		"old_json":"{\"price\":10}",
-		"new_json":"{\"price\":20}",
-		"old_cost_time_ms":5,
-		"new_cost_time_ms":6
-	}`
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/diff", bytes.NewBufferString(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Internal-Token", "secret-sdk-token")
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	var resp model.Result[diff.Result]
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("unmarshal diff response failed: %v", err)
-	}
-	if resp.Code != model.CodeSuccess || !resp.Data.HasDiff || len(resp.Data.Items) != 1 {
-		t.Fatalf("unexpected diff response: %+v", resp)
-	}
-
-	page, err := recStore.List(context.Background(), recordstore.ListFilter{MigrationKey: "order-query", Page: 1, PageSize: 10})
-	if err != nil || page.Total != 1 {
-		t.Fatalf("expected 1 persisted diff record, got total=%d err=%v", page.Total, err)
-	}
 }

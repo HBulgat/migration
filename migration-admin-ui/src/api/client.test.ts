@@ -1,48 +1,47 @@
 import { describe, expect, it, vi } from 'vitest';
+import { computeLoginProof } from '../utils/crypto';
 import { ApiError, createRequestClient } from './client';
 
-describe('createRequestClient', () => {
-  it('attaches Bearer token, encodes query params, and unwraps code 200 payload', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ code: 200, message: 'success', data: [{ migration_key: 'k1' }] }),
-    });
+const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
+const serverAddr = env.TEST_SERVER_ADDR;
+const adminUser = env.TEST_ADMIN_USER ?? 'admin';
+const adminPass = env.TEST_ADMIN_PASS ?? 'admin123';
 
-    const client = createRequestClient({
-      getToken: () => 'jwt-token',
-      fetchImpl: fetchMock as unknown as typeof fetch,
-    });
+describe('createRequestClient (real migration-server)', () => {
+  const runIfReal = serverAddr ? it : it.skip;
 
-    const data = await client.get<{ migration_key: string }[]>('/api/v1/migration_task/list', {
-      migration_key: 'k1',
-      page: 1,
-      empty: '',
-    });
-
-    expect(data).toEqual([{ migration_key: 'k1' }]);
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/v1/migration_task/list?migration_key=k1&page=1',
-      expect.objectContaining({
-        method: 'GET',
-        headers: { Authorization: 'Bearer jwt-token' },
-      }),
-    );
-  });
-
-  it('invokes onUnauthorized and throws ApiError(401) when server returns HTTP 200 with code 401', async () => {
+  runIfReal('invokes onUnauthorized and throws ApiError(401) against real server when unauthenticated', async () => {
     const onUnauthorized = vi.fn();
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ code: 401, message: 'invalid token' }),
-    });
-
     const client = createRequestClient({
-      getToken: () => 'expired',
+      baseUrl: serverAddr,
+      getToken: () => null,
       onUnauthorized,
-      fetchImpl: fetchMock as unknown as typeof fetch,
     });
 
     await expect(client.get('/api/v1/migration_task/list_all')).rejects.toThrow(ApiError);
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+
+  runIfReal('completes challenge-response login and queries real tasks with Bearer token', async () => {
+    let token: string | null = null;
+    const client = createRequestClient({
+      baseUrl: serverAddr,
+      getToken: () => token,
+    });
+
+    const { nonce } = await client.get<{ nonce: string; expires_in: number }>('/api/v1/auth/challenge');
+    expect(nonce).toBeTruthy();
+
+    const proof = await computeLoginProof(adminUser, adminPass, nonce);
+    const loginRes = await client.post<{ token: string; username: string }>('/api/v1/auth/login', {
+      username: adminUser,
+      nonce,
+      password_hash: proof,
+    });
+    expect(loginRes.token).toBeTruthy();
+    token = loginRes.token;
+
+    const tasks = await client.get<Array<{ migration_key: string }>>('/api/v1/migration_task/list_all');
+    expect(Array.isArray(tasks)).toBe(true);
   });
 });

@@ -39,7 +39,7 @@ func setupMCPTestRouter(t *testing.T) (*gin.Engine, configstore.Store, recordsto
 	mcp.RegisterRoutes(r, mcp.Deps{
 		ConfigStore:   cfgStore,
 		RecordStore:   recStore,
-		DiffEngine:    engine,
+		CELValidator:  engine,
 		JWTSecret:     testJWTSecret,
 		InternalToken: testInternalToken,
 		Version:       "2.0.0",
@@ -183,5 +183,22 @@ func TestMCP_InitializeToolsAndEndToEndCRUD(t *testing.T) {
 	})
 	if wStats.Code != http.StatusOK || !strings.Contains(wStats.Body.String(), `\"diff_count\": 1`) {
 		t.Fatalf("unexpected resources/read response: %s", wStats.Body.String())
+	}
+}
+
+func TestMCP_CustomServiceName(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	mcp.RegisterRoutes(r, mcp.Deps{
+		ConfigStore:   configstore.NewMemoryStore(),
+		RecordStore:   recordstore.NewMemoryStore(),
+		JWTSecret:     testJWTSecret,
+		InternalToken: testInternalToken,
+		ServiceName:   "custom.migration.admin",
+		Version:       "2.0.0",
+	})
+	w := postMCP(t, r, "", testInternalToken, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"name":"custom.migration.admin"`) {
+		t.Fatalf("expected custom service name in initialize response, got: %s", w.Body.String())
 	}
 }

@@ -1,26 +1,40 @@
 package mcp
 
 import (
-	"crypto/subtle"
 	"encoding/json"
 	"net/http"
 	"strings"
 
-	mcphandler "github.com/HBulgat/migration-server/mcp/handler"
+	"github.com/HBulgat/migration-server/auth"
 	"github.com/HBulgat/migration-server/middleware"
+	"github.com/HBulgat/migration-server/service"
+	"github.com/HBulgat/migration-server/store/configstore"
+	"github.com/HBulgat/migration-server/store/recordstore"
 	"github.com/gin-gonic/gin"
-	"github.com/golang-jwt/jwt/v5"
 )
 
-// Deps 复用 mcp/handler 包的依赖定义。
-type Deps = mcphandler.Deps
+// Deps 封装 MCP 路由层所需的存储、校验与鉴权依赖。
+type Deps struct {
+	ConfigStore    configstore.Store
+	RecordStore    recordstore.Store
+	CELValidator   service.CELValidator
+	TokenBlacklist *middleware.TokenBlacklist
+	JWTSecret      string
+	InternalToken  string
+	ServiceName    string
+	Version        string
+}
 
 // RegisterRoutes 注册 Streamable HTTP MCP 路由（POST /mcp）及鉴权中间件。
 func RegisterRoutes(r *gin.Engine, deps Deps) {
-	if deps.Version == "" {
-		deps.Version = "2.0.0"
-	}
-	h := mcphandler.NewMCPHandler(deps)
+	h := NewMCPHandler(HandlerDeps{
+		TaskService:   service.NewTaskService(deps.ConfigStore),
+		RuleService:   service.NewRuleService(deps.ConfigStore, deps.CELValidator),
+		AlertService:  service.NewAlertService(deps.ConfigStore),
+		RecordService: service.NewRecordService(deps.RecordStore),
+		ServiceName:   deps.ServiceName,
+		Version:       deps.Version,
+	})
 	authMw := mcpAuthMiddleware(deps.JWTSecret, deps.InternalToken, deps.TokenBlacklist)
 
 	r.POST("/mcp", authMw, h.HandlePost)
@@ -31,31 +45,21 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 
 // mcpAuthMiddleware 校验 MCP 请求的 X-Internal-Token 或未撤销的 Bearer JWT。
 func mcpAuthMiddleware(jwtSecret, internalToken string, blacklist *middleware.TokenBlacklist) gin.HandlerFunc {
-	key := []byte(jwtSecret)
+	jwtSvc := auth.NewJWTService(jwtSecret, 0, blacklist)
 	return func(c *gin.Context) {
 		// 优先校验静态服务令牌 X-Internal-Token
-		if tok := c.GetHeader("X-Internal-Token"); tok != "" && internalToken != "" {
-			if subtle.ConstantTimeCompare([]byte(tok), []byte(internalToken)) == 1 {
-				c.Next()
-				return
-			}
+		if auth.VerifyInternalToken(c.GetHeader("X-Internal-Token"), internalToken) {
+			c.Next()
+			return
 		}
 
 		// 其次校验管理员 Bearer JWT（同时检查登出撤销黑名单）
-		auth := c.GetHeader("Authorization")
-		if strings.HasPrefix(auth, "Bearer ") {
-			raw := strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
-			if blacklist == nil || !blacklist.IsRevoked(raw) {
-				parsed, err := jwt.Parse(raw, func(t *jwt.Token) (any, error) {
-					if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
-						return nil, jwt.ErrSignatureInvalid
-					}
-					return key, nil
-				})
-				if err == nil && parsed.Valid {
-					c.Next()
-					return
-				}
+		authHeader := c.GetHeader("Authorization")
+		if strings.HasPrefix(authHeader, "Bearer ") {
+			raw := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
+			if _, err := jwtSvc.Verify(raw); err == nil {
+				c.Next()
+				return
 			}
 		}
 

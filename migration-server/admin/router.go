@@ -1,22 +1,18 @@
 package admin
 
 import (
-	adminhandler "github.com/HBulgat/migration-server/admin/handler"
-	"github.com/HBulgat/migration-server/diff"
 	"github.com/HBulgat/migration-server/middleware"
+	"github.com/HBulgat/migration-server/service"
 	"github.com/HBulgat/migration-server/store/configstore"
 	"github.com/HBulgat/migration-server/store/recordstore"
 	"github.com/gin-gonic/gin"
 )
 
-// AuthConfig 复用 handler 包的认证配置类型定义。
-type AuthConfig = adminhandler.AuthConfig
-
-// Deps 封装管理端模块所需的底层存储、Diff 引擎与认证依赖。
+// Deps 封装管理端模块所需的底层存储、CEL 校验器与认证依赖。
 type Deps struct {
 	ConfigStore    configstore.Store
 	RecordStore    recordstore.Store
-	DiffEngine     *diff.Engine
+	CELValidator   service.CELValidator
 	TokenBlacklist *middleware.TokenBlacklist
 	Auth           AuthConfig
 }
@@ -28,13 +24,18 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 		blacklist = middleware.NewTokenBlacklist()
 	}
 
-	authH := adminhandler.NewAuthHandler(deps.Auth, blacklist)
-	taskH := adminhandler.NewTaskHandler(deps.ConfigStore)
-	grayH := adminhandler.NewGrayRuleHandler(deps.ConfigStore)
-	diffRuleH := adminhandler.NewDiffRuleHandler(deps.ConfigStore, deps.DiffEngine)
-	recordH := adminhandler.NewRecordHandler(deps.RecordStore)
-	alertRuleH := adminhandler.NewAlertRuleHandler(deps.ConfigStore)
-	alertTplH := adminhandler.NewAlertTemplateHandler(deps.ConfigStore)
+	taskSvc := service.NewTaskService(deps.ConfigStore)
+	ruleSvc := service.NewRuleService(deps.ConfigStore, deps.CELValidator)
+	alertSvc := service.NewAlertService(deps.ConfigStore)
+	recordSvc := service.NewRecordService(deps.RecordStore)
+
+	authH := NewAuthHandler(deps.Auth, blacklist)
+	taskH := NewTaskHandler(taskSvc)
+	grayH := NewGrayRuleHandler(ruleSvc)
+	diffRuleH := NewDiffRuleHandler(ruleSvc)
+	recordH := NewRecordHandler(recordSvc)
+	alertRuleH := NewAlertRuleHandler(alertSvc)
+	alertTplH := NewAlertTemplateHandler(alertSvc)
 
 	// 公开认证接口（挑战码与非明文登录）
 	r.GET("/api/v1/auth/challenge", authH.Challenge)

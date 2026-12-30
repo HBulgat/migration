@@ -1,4 +1,4 @@
-package handler
+package admin
 
 import (
 	"net/http"
@@ -7,17 +7,19 @@ import (
 	"time"
 
 	"github.com/HBulgat/migration-server/model"
+	"github.com/HBulgat/migration-server/service"
 	"github.com/HBulgat/migration-server/store/recordstore"
 	"github.com/gin-gonic/gin"
 )
 
-// recordHandler 处理 Diff 比对记录检索、详情查看与聚合统计。
+// RecordHandler 处理 Diff 比对记录检索、详情查看与聚合统计。
 type RecordHandler struct {
-	store recordstore.Store
+	svc *service.RecordService
 }
 
-func NewRecordHandler(store recordstore.Store) *RecordHandler {
-	return &RecordHandler{store: store}
+// NewRecordHandler 创建 Diff 记录处理器。
+func NewRecordHandler(svc *service.RecordService) *RecordHandler {
+	return &RecordHandler{svc: svc}
 }
 
 // List 按任务、TraceID 与差异状态分页检索 Diff 比对记录。
@@ -33,7 +35,7 @@ func (h *RecordHandler) List(c *gin.Context) {
 		b := raw == "1" || strings.EqualFold(raw, "true")
 		filter.HasDiff = &b
 	}
-	res, err := h.store.List(c.Request.Context(), filter)
+	res, err := h.svc.List(c.Request.Context(), filter)
 	if err != nil {
 		writeStoreErr(c, err)
 		return
@@ -49,11 +51,11 @@ func (h *RecordHandler) List(c *gin.Context) {
 // Detail 按主键 ID 查询单条 Diff 记录的完整新旧响应与差异明细。
 func (h *RecordHandler) Detail(c *gin.Context) {
 	id, err := strconv.ParseInt(c.Query("id"), 10, 64)
-	if err != nil || id <= 0 {
+	if err != nil {
 		c.JSON(http.StatusOK, model.Fail(model.CodeBadRequest, "valid id is required"))
 		return
 	}
-	record, err := h.store.GetByID(c.Request.Context(), id)
+	record, err := h.svc.Detail(c.Request.Context(), id)
 	if err != nil {
 		writeStoreErr(c, err)
 		return
@@ -75,7 +77,7 @@ func (h *RecordHandler) Statistics(c *gin.Context) {
 			end = t
 		}
 	}
-	stats, err := h.store.Statistics(c.Request.Context(), key, start, end)
+	stats, err := h.svc.Statistics(c.Request.Context(), key, start, end)
 	if err != nil {
 		writeStoreErr(c, err)
 		return

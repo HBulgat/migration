@@ -1,4 +1,4 @@
-package handler
+package admin
 
 import (
 	"crypto/rand"
@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/HBulgat/migration-server/auth"
 	"github.com/HBulgat/migration-server/middleware"
 	"github.com/HBulgat/migration-server/model"
 	"github.com/gin-gonic/gin"
-	"github.com/golang-jwt/jwt/v5"
 )
 
 // challengeStore 维护一次性登录挑战码，防止明文密码传输与重放攻击。
@@ -69,18 +69,19 @@ func sha256Hex(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// authHandler 处理管理端登录挑战、非明文登录、登出撤销与当前用户查询。
+// AuthHandler 处理管理端登录挑战、非明文登录、登出撤销与当前用户查询。
 type AuthHandler struct {
 	cfg        AuthConfig
 	challenges *challengeStore
-	blacklist  *middleware.TokenBlacklist
+	jwtSvc     *auth.JWTService
 }
 
+// NewAuthHandler 创建管理端认证处理器。
 func NewAuthHandler(cfg AuthConfig, blacklist *middleware.TokenBlacklist) *AuthHandler {
 	return &AuthHandler{
 		cfg:        cfg,
 		challenges: newChallengeStore(),
-		blacklist:  blacklist,
+		jwtSvc:     auth.NewJWTService(cfg.JWTSecret, cfg.JWTExpiration, blacklist),
 	}
 }
 
@@ -125,17 +126,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
-	exp := h.cfg.JWTExpiration
-	if exp <= 0 {
-		exp = 24 * time.Hour
-	}
-	now := time.Now()
-	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"sub": req.Username,
-		"iat": now.Unix(),
-		"exp": now.Add(exp).Unix(),
-	})
-	signed, err := tok.SignedString([]byte(h.cfg.JWTSecret))
+	signed, err := h.jwtSvc.Sign(req.Username)
 	if err != nil {
 		c.JSON(http.StatusOK, model.Fail(model.CodeInternalError, "failed to sign token"))
 		return
@@ -155,7 +146,7 @@ func (h *AuthHandler) Logout(c *gin.Context) {
 			if expVal, ok := c.Get(middleware.ContextExpKey); ok {
 				exp, _ = expVal.(time.Time)
 			}
-			h.blacklist.Revoke(tokStr, exp)
+			h.jwtSvc.Revoke(tokStr, exp)
 		}
 	}
 	c.JSON(http.StatusOK, model.OK(true))

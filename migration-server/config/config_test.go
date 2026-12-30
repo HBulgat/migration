@@ -85,3 +85,26 @@ func TestConfig_ServiceNameByMode(t *testing.T) {
 		}
 	}
 }
+
+func TestConfig_ConsoleURLPriority(t *testing.T) {
+	// 1. 未设置 MIGRATION_CONSOLE_URL 时，自动回退到 Render 官方环境变量 RENDER_EXTERNAL_URL
+	t.Setenv("MIGRATION_CONSOLE_URL", "")
+	t.Setenv("RENDER_EXTERNAL_URL", "https://bulgat-migration.onrender.com")
+	cfg, err := config.Load("")
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+	if cfg.Alert.ConsoleURL != "https://bulgat-migration.onrender.com" {
+		t.Fatalf("expected fallback to RENDER_EXTERNAL_URL, got %q", cfg.Alert.ConsoleURL)
+	}
+
+	// 2. 显式设置 MIGRATION_CONSOLE_URL 时优先生效
+	t.Setenv("MIGRATION_CONSOLE_URL", "https://custom.migration.dev")
+	cfg2, err := config.Load("")
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+	if cfg2.Alert.ConsoleURL != "https://custom.migration.dev" {
+		t.Fatalf("expected MIGRATION_CONSOLE_URL override, got %q", cfg2.Alert.ConsoleURL)
+	}
+}

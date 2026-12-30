@@ -30,9 +30,33 @@ import type { AlertTemplate } from '../types/migration';
 
 const DEFAULT_TEMPLATE = JSON.stringify(
   {
-    msg_type: 'text',
-    content: {
-      text: '迁移告警 [${migrationKey}]\nTraceID: ${traceId}\n差异项数: ${diffItemCount}\n${diffDetails}',
+    msg_type: 'interactive',
+    card: {
+      config: { wide_screen_mode: true, enable_forward: true },
+      header: {
+        template: '${alertTheme}',
+        title: { tag: 'plain_text', content: '🚨 接口迁移告警｜${migrationKey}' },
+      },
+      elements: [
+        {
+          tag: 'div',
+          fields: [
+            { is_short: true, text: { tag: 'lark_md', content: '**告警级别**\n${alertLevel}' } },
+            { is_short: true, text: { tag: 'lark_md', content: '**迁移阶段**\n${stageLabel}' } },
+            { is_short: true, text: { tag: 'lark_md', content: '**旧接口状态**\n${oldStatusLabel}（${oldCostTimeMs} ms）' } },
+            { is_short: true, text: { tag: 'lark_md', content: '**新接口状态**\n${newStatusLabel}（${newCostTimeMs} ms）' } },
+            { is_short: true, text: { tag: 'lark_md', content: '**差异项数**\n**${diffItemCount}** 项' } },
+            { is_short: true, text: { tag: 'lark_md', content: '**灰度命中**\n${grayHitLabel}' } },
+          ],
+        },
+        { tag: 'hr' },
+        { tag: 'markdown', content: '**异常汇总**：${errorSummary}\n\n**差异明细**：\n${diffDetails}' },
+        { tag: 'hr' },
+        {
+          tag: 'note',
+          elements: [{ tag: 'plain_text', content: 'TraceID: ${traceId}  ｜  时间: ${alertTime}  ｜  Powered by bulgat' }],
+        },
+      ],
     },
   },
   null,
@@ -42,11 +66,20 @@ const DEFAULT_TEMPLATE = JSON.stringify(
 const TEMPLATE_VARS = [
   '${migrationKey}',
   '${traceId}',
+  '${alertTheme}',
+  '${alertLevel}',
+  '${stageLabel}',
+  '${oldStatusLabel}',
+  '${newStatusLabel}',
+  '${oldCostTimeMs}',
+  '${newCostTimeMs}',
+  '${grayHitLabel}',
   '${diffItemCount}',
   '${diffDetails}',
-  '${oldSuccess}',
-  '${newSuccess}',
   '${errorSummary}',
+  '${alertTime}',
+  '${consoleUrl}',
+  '${diffDetailUrl}',
 ];
 
 function formatJSONString(raw: string): string {

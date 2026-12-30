@@ -1,9 +1,7 @@
-package handler
+package mcp
 
 import (
 	"context"
-	"fmt"
-	"strings"
 
 	"github.com/HBulgat/migration-server/model"
 )
@@ -17,21 +15,7 @@ func (h *MCPHandler) registerTaskTools() {
 			"migration_key": map[string]any{"type": "string", "description": "Optional substring filter"},
 		}),
 		Handler: func(ctx context.Context, args map[string]any) (any, error) {
-			tasks, err := h.deps.ConfigStore.ListTasks(ctx)
-			if err != nil {
-				return nil, err
-			}
-			kw := strArg(args, "migration_key")
-			if kw == "" {
-				return tasks, nil
-			}
-			filtered := make([]*model.MigrationTask, 0)
-			for _, t := range tasks {
-				if strings.Contains(t.MigrationKey, kw) {
-					filtered = append(filtered, t)
-				}
-			}
-			return filtered, nil
+			return h.deps.TaskService.ListFiltered(ctx, strArg(args, "migration_key"))
 		},
 	})
 
@@ -46,7 +30,7 @@ func (h *MCPHandler) registerTaskTools() {
 			if err != nil {
 				return nil, err
 			}
-			return h.deps.ConfigStore.GetTask(ctx, k)
+			return h.deps.TaskService.Get(ctx, k)
 		},
 	})
 
@@ -64,18 +48,7 @@ func (h *MCPHandler) registerTaskTools() {
 				return nil, err
 			}
 			st := model.MigrationTaskStatus(intArg(args, "status", 1))
-			if !st.IsValid() {
-				return nil, fmt.Errorf("invalid status (must be 1-7): %d", st)
-			}
-			task := &model.MigrationTask{
-				MigrationKey: k,
-				Status:       st,
-				Description:  strArg(args, "description"),
-			}
-			if err := h.deps.ConfigStore.CreateTask(ctx, task); err != nil {
-				return nil, err
-			}
-			return task, nil
+			return h.deps.TaskService.Create(ctx, k, st, strArg(args, "description"))
 		},
 	})
 
@@ -92,24 +65,17 @@ func (h *MCPHandler) registerTaskTools() {
 			if err != nil {
 				return nil, err
 			}
-			existing, err := h.deps.ConfigStore.GetTask(ctx, k)
-			if err != nil {
-				return nil, err
-			}
+			var statusPtr *model.MigrationTaskStatus
 			if st := intArg(args, "status", 0); st > 0 {
 				ms := model.MigrationTaskStatus(st)
-				if !ms.IsValid() {
-					return nil, fmt.Errorf("invalid status (must be 1-7): %d", st)
-				}
-				existing.Status = ms
+				statusPtr = &ms
 			}
+			var descPtr *string
 			if _, ok := args["description"]; ok {
-				existing.Description = strArg(args, "description")
+				d := strArg(args, "description")
+				descPtr = &d
 			}
-			if err := h.deps.ConfigStore.UpdateTask(ctx, existing); err != nil {
-				return nil, err
-			}
-			return existing, nil
+			return h.deps.TaskService.Update(ctx, k, statusPtr, descPtr)
 		},
 	})
 
@@ -126,18 +92,7 @@ func (h *MCPHandler) registerTaskTools() {
 				return nil, err
 			}
 			st := model.MigrationTaskStatus(intArg(args, "status", 0))
-			if !st.IsValid() {
-				return nil, fmt.Errorf("invalid status (must be 1-7): %d", st)
-			}
-			existing, err := h.deps.ConfigStore.GetTask(ctx, k)
-			if err != nil {
-				return nil, err
-			}
-			existing.Status = st
-			if err := h.deps.ConfigStore.UpdateTask(ctx, existing); err != nil {
-				return nil, err
-			}
-			return existing, nil
+			return h.deps.TaskService.UpdateStatus(ctx, k, st)
 		},
 	})
 
@@ -152,7 +107,7 @@ func (h *MCPHandler) registerTaskTools() {
 			if err != nil {
 				return nil, err
 			}
-			if err := h.deps.ConfigStore.DeleteTask(ctx, k); err != nil {
+			if err := h.deps.TaskService.Delete(ctx, k); err != nil {
 				return nil, err
 			}
 			return map[string]any{"deleted": k}, nil

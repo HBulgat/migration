@@ -41,7 +41,8 @@ type Config struct {
 	} `yaml:"auth"`
 
 	Alert struct {
-		MaxPerMinute int `yaml:"max_per_minute"`
+		MaxPerMinute int    `yaml:"max_per_minute"`
+		ConsoleURL   string `yaml:"console_url"`
 	} `yaml:"alert"`
 
 	Diff struct {
@@ -107,6 +108,8 @@ func Load(path string) (*Config, error) {
 	applyEnv(&cfg.Auth.Password, "MIGRATION_AUTH_PASSWORD")
 	applyEnv(&cfg.Auth.JWTSecret, "MIGRATION_AUTH_JWT_SECRET")
 	applyEnv(&cfg.Auth.InternalToken, "MIGRATION_AUTH_INTERNAL_TOKEN")
+	applyEnv(&cfg.Alert.ConsoleURL, "RENDER_EXTERNAL_URL")
+	applyEnv(&cfg.Alert.ConsoleURL, "MIGRATION_CONSOLE_URL")
 	if v := os.Getenv("MIGRATION_USE_MEMORY_STORE"); v != "" {
 		if b, err := strconv.ParseBool(v); err == nil {
 			cfg.MySQL.UseMemoryStore = b

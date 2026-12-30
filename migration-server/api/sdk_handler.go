@@ -1,21 +1,27 @@
-package handler
+package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
 	"github.com/HBulgat/migration-server/model"
-	"github.com/HBulgat/migration-server/store/configstore"
 	"github.com/gin-gonic/gin"
 )
 
+// SDKConfigReader 定义 SDK 高速查询所需的最小只读存储接口。
+type SDKConfigReader interface {
+	GetTask(ctx context.Context, migrationKey string) (*model.MigrationTask, error)
+	ListGrayRules(ctx context.Context, migrationKey string) ([]*model.GrayRule, error)
+}
+
 // SDKHandler 处理业务 SDK 拉取迁移任务状态与灰度规则的高频只读请求。
 type SDKHandler struct {
-	store configstore.Store
+	store SDKConfigReader
 }
 
 // NewSDKHandler 创建 SDK 配置查询处理器。
-func NewSDKHandler(store configstore.Store) *SDKHandler {
+func NewSDKHandler(store SDKConfigReader) *SDKHandler {
 	return &SDKHandler{store: store}
 }
 
