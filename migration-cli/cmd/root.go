@@ -37,6 +37,7 @@ func init() {
 	registerDiffRuleCommands()
 	registerRecordCommands()
 	registerAlertCommands()
+	registerSDKTokenCommands()
 	registerVersionCommand()
 }
 

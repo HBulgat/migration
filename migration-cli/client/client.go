@@ -386,3 +386,40 @@ func (c *Client) UpdateAlertTemplate(templateKey, name, channel, template string
 		"template":     template,
 	}, &out)
 }
+
+// --- SDKToken ---
+
+// ListSDKTokens 获取全部线上服务 SDK 凭证列表（仅包含脱敏前缀）。
+func (c *Client) ListSDKTokens() ([]map[string]any, error) {
+	var out []map[string]any
+	return out, c.Do(http.MethodGet, "/api/v1/sdk_token/list", nil, nil, &out)
+}
+
+// CreateSDKToken 为线上服务签发新的 SDK 凭证，一次性返回明文令牌。
+func (c *Client) CreateSDKToken(name, description, expiresAt string) (map[string]any, error) {
+	var out map[string]any
+	body := map[string]any{
+		"name":        name,
+		"description": description,
+	}
+	if expiresAt != "" {
+		body["expires_at"] = expiresAt
+	}
+	return out, c.Do(http.MethodPost, "/api/v1/sdk_token/create", nil, body, &out)
+}
+
+// UpdateSDKTokenEnable 启用或停用指定的 SDK 凭证。
+func (c *Client) UpdateSDKTokenEnable(tokenID string, enable bool) (map[string]any, error) {
+	var out map[string]any
+	return out, c.Do(http.MethodPost, "/api/v1/sdk_token/update_enable", nil, map[string]any{
+		"token_id": tokenID,
+		"enable":   enable,
+	}, &out)
+}
+
+// DeleteSDKToken 永久吊销并删除指定的 SDK 凭证。
+func (c *Client) DeleteSDKToken(tokenID string) error {
+	return c.Do(http.MethodPost, "/api/v1/sdk_token/delete", nil, map[string]any{
+		"token_id": tokenID,
+	}, nil)
+}

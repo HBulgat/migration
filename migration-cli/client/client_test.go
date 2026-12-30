@@ -66,6 +66,24 @@ func TestAdminClient_RealServerEndToEnd(t *testing.T) {
 		t.Fatalf("DiffStatistics failed: %v", err)
 	}
 
+	// SDK 凭证全生命周期（生成 -> 列表 -> 停用 -> 删除）
+	createdTok, err := c.CreateSDKToken("cli-svc-prod", "cli e2e sdk token", "")
+	if err != nil || createdTok["plain_token"] == "" {
+		t.Fatalf("CreateSDKToken failed: tok=%+v err=%v", createdTok, err)
+	}
+	tokMeta := createdTok["token"].(map[string]any)
+	tokID := tokMeta["token_id"].(string)
+	tokList, err := c.ListSDKTokens()
+	if err != nil || len(tokList) == 0 {
+		t.Fatalf("ListSDKTokens failed: list=%+v err=%v", tokList, err)
+	}
+	if _, err := c.UpdateSDKTokenEnable(tokID, false); err != nil {
+		t.Fatalf("UpdateSDKTokenEnable failed: %v", err)
+	}
+	if err := c.DeleteSDKToken(tokID); err != nil {
+		t.Fatalf("DeleteSDKToken failed: %v", err)
+	}
+
 	// 登出后原 JWT 必须立即失效
 	if err := c.Logout(); err != nil {
 		t.Fatalf("Logout failed: %v", err)
