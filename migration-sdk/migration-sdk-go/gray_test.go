@@ -1,6 +1,7 @@
 package migration_test
 
 import (
+	"fmt"
 	"testing"
 
 	migration "github.com/HBulgat/migration-sdk-go"
@@ -79,5 +80,31 @@ func TestDefaultGrayMatcher_CrossLanguageFNV1aVectors(t *testing.T) {
 	}
 	if m.Match([]migration.GrayRule{{RuleType: migration.GrayRulePercentage, RuleValue: "15", Enable: true}}, map[string]any{"userId": "user-1001"}) {
 		t.Fatalf("expected user-1001 (bucket 15) to miss 15%%")
+	}
+}
+
+func TestDefaultGrayMatcher_BoundedCacheEviction(t *testing.T) {
+	m := migration.NewDefaultGrayMatcher()
+
+	// 连续写入超过上限（512）的不同白名单与表达式，验证缓存淘汰后仍能正确匹配
+	for i := 0; i < 600; i++ {
+		uid := fmt.Sprintf("u_%d", i)
+		wl := migration.GrayRule{
+			RuleType:  migration.GrayRuleWhitelist,
+			RuleValue: fmt.Sprintf(`["%s"]`, uid),
+			Enable:    true,
+		}
+		if !m.Match([]migration.GrayRule{wl}, map[string]any{"userId": uid}) {
+			t.Fatalf("expected whitelist match for %s", uid)
+		}
+
+		expr := migration.GrayRule{
+			RuleType:  migration.GrayRuleExpression,
+			RuleValue: fmt.Sprintf("userId == '%s'", uid),
+			Enable:    true,
+		}
+		if !m.Match([]migration.GrayRule{expr}, map[string]any{"userId": uid}) {
+			t.Fatalf("expected expression match for %s", uid)
+		}
 	}
 }

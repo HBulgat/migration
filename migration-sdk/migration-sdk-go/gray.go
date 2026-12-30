@@ -11,6 +11,8 @@ import (
 	jmespath "github.com/jmespath/go-jmespath"
 )
 
+const maxGrayCacheSize = 512
+
 // GrayMatcher 定义灰度规则匹配器接口。
 type GrayMatcher interface {
 	Match(rules []GrayRule, params map[string]any) bool
@@ -119,6 +121,9 @@ func (m *DefaultGrayMatcher) getOrParseCollection(raw string) (map[string]struct
 		}
 	}
 	m.mu.Lock()
+	if len(m.lists) >= maxGrayCacheSize {
+		m.lists = make(map[string]map[string]struct{})
+	}
 	m.lists[raw] = set
 	m.mu.Unlock()
 	return set, true
@@ -163,6 +168,9 @@ func (m *DefaultGrayMatcher) getOrCompileExpr(expr string) (*jmespath.JMESPath, 
 		return nil, err
 	}
 	m.mu.Lock()
+	if len(m.exprs) >= maxGrayCacheSize {
+		m.exprs = make(map[string]*jmespath.JMESPath)
+	}
 	m.exprs[expr] = compiled
 	m.mu.Unlock()
 	return compiled, nil
