@@ -27,7 +27,7 @@ func TestMySQLStore_Contract(t *testing.T) {
 
 	clean := func(t *testing.T) configstore.Store {
 		t.Helper()
-		for _, tbl := range []string{"migration_task", "gray_rule", "diff_rule", "alert_rule", "alert_template"} {
+		for _, tbl := range []string{"migration_task", "gray_rule", "diff_rule", "alert_rule", "alert_template", "sdk_token"} {
 			if err := db.Exec("DELETE FROM " + tbl).Error; err != nil {
 				t.Fatalf("failed to clean table %s: %v", tbl, err)
 			}
@@ -37,4 +37,5 @@ func TestMySQLStore_Contract(t *testing.T) {
 
 	runTaskContractTests(t, clean)
 	runRulesAndAlertContractTests(t, clean)
+	runSDKTokenContractTests(t, clean)
 }

@@ -11,6 +11,8 @@ import type {
   MigrationTask,
   MigrationTaskStatus,
   PageData,
+  SDKToken,
+  SDKTokenCreateResult,
 } from '../types/migration';
 
 const TOKEN_KEY = 'migration_jwt_token';
@@ -112,4 +114,14 @@ export const alertTemplateApi = {
   list: () => http.post<AlertTemplate[]>('/api/v1/alert-templates/list', {}),
   create: (body: AlertTemplate) => http.post<AlertTemplate>('/api/v1/alert-templates/create', body),
   update: (body: AlertTemplate) => http.post<AlertTemplate>('/api/v1/alert-templates/update', body),
+};
+
+export const sdkTokenApi = {
+  list: () => http.get<SDKToken[]>('/api/v1/sdk_token/list'),
+  create: (body: { name: string; description?: string; expires_at?: string | null }) =>
+    http.post<SDKTokenCreateResult>('/api/v1/sdk_token/create', body),
+  updateEnable: (token_id: string, enable: boolean) =>
+    http.post<SDKToken>('/api/v1/sdk_token/update_enable', { token_id, enable }),
+  delete: (token_id: string) =>
+    http.post<boolean>('/api/v1/sdk_token/delete', { token_id }),
 };

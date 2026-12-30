@@ -13,12 +13,13 @@ import (
 
 // HandlerDeps 封装 MCP 处理器所需的应用服务与服务元信息（不包含传输层鉴权配置）。
 type HandlerDeps struct {
-	TaskService   *service.TaskService
-	RuleService   *service.RuleService
-	AlertService  *service.AlertService
-	RecordService *service.RecordService
-	ServiceName   string
-	Version       string
+	TaskService     *service.TaskService
+	RuleService     *service.RuleService
+	AlertService    *service.AlertService
+	RecordService   *service.RecordService
+	SDKTokenService *service.SDKTokenService
+	ServiceName     string
+	Version         string
 }
 
 const (
@@ -71,6 +72,7 @@ func NewMCPHandler(deps HandlerDeps) *MCPHandler {
 	h.registerRecordTools()
 	h.registerAlertRuleTools()
 	h.registerAlertTemplateTools()
+	h.registerSDKTokenTools()
 	h.registerAllResources()
 	return h
 }

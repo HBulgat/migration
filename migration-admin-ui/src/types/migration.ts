@@ -127,3 +127,19 @@ export interface LoginResponse {
   username: string;
   display_name: string;
 }
+
+export interface SDKToken {
+  token_id: string;
+  name: string;
+  description: string;
+  token_prefix: string;
+  enable: boolean;
+  expires_at?: string | null;
+  create_time?: string;
+  update_time?: string;
+}
+
+export interface SDKTokenCreateResult {
+  token: SDKToken;
+  plain_token: string;
+}

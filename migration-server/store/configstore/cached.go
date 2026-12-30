@@ -22,12 +22,13 @@ type CachedStore struct {
 	delegate Store
 	ttl      time.Duration
 
-	mu             sync.RWMutex
-	tasks          map[string]cacheEntry[*model.MigrationTask]
-	grayRules      map[string]cacheEntry[[]*model.GrayRule]
-	diffRules      map[string]cacheEntry[[]*model.DiffRule]
-	alertRules     map[string]cacheEntry[[]*model.AlertRule]
-	alertTemplates map[string]cacheEntry[*model.AlertTemplate]
+	mu              sync.RWMutex
+	tasks           map[string]cacheEntry[*model.MigrationTask]
+	grayRules       map[string]cacheEntry[[]*model.GrayRule]
+	diffRules       map[string]cacheEntry[[]*model.DiffRule]
+	alertRules      map[string]cacheEntry[[]*model.AlertRule]
+	alertTemplates  map[string]cacheEntry[*model.AlertTemplate]
+	sdkTokensByHash map[string]cacheEntry[*model.SDKToken]
 }
 
 func NewCachedStore(delegate Store, ttl time.Duration) *CachedStore {
@@ -35,13 +36,14 @@ func NewCachedStore(delegate Store, ttl time.Duration) *CachedStore {
 		ttl = 10 * time.Second
 	}
 	return &CachedStore{
-		delegate:       delegate,
-		ttl:            ttl,
-		tasks:          make(map[string]cacheEntry[*model.MigrationTask]),
-		grayRules:      make(map[string]cacheEntry[[]*model.GrayRule]),
-		diffRules:      make(map[string]cacheEntry[[]*model.DiffRule]),
-		alertRules:     make(map[string]cacheEntry[[]*model.AlertRule]),
-		alertTemplates: make(map[string]cacheEntry[*model.AlertTemplate]),
+		delegate:        delegate,
+		ttl:             ttl,
+		tasks:           make(map[string]cacheEntry[*model.MigrationTask]),
+		grayRules:       make(map[string]cacheEntry[[]*model.GrayRule]),
+		diffRules:       make(map[string]cacheEntry[[]*model.DiffRule]),
+		alertRules:      make(map[string]cacheEntry[[]*model.AlertRule]),
+		alertTemplates:  make(map[string]cacheEntry[*model.AlertTemplate]),
+		sdkTokensByHash: make(map[string]cacheEntry[*model.SDKToken]),
 	}
 }
 
@@ -304,6 +306,64 @@ func (c *CachedStore) GetAlertTemplate(ctx context.Context, templateKey string) 
 
 func (c *CachedStore) ListAlertTemplates(ctx context.Context) ([]*model.AlertTemplate, error) {
 	return c.delegate.ListAlertTemplates(ctx)
+}
+
+func (c *CachedStore) CreateSDKToken(ctx context.Context, tok *model.SDKToken) error {
+	if err := c.delegate.CreateSDKToken(ctx, tok); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	delete(c.sdkTokensByHash, tok.TokenHash)
+	c.mu.Unlock()
+	return nil
+}
+
+func (c *CachedStore) GetSDKTokenByHash(ctx context.Context, tokenHash string) (*model.SDKToken, error) {
+	now := time.Now()
+	c.mu.RLock()
+	if entry, ok := c.sdkTokensByHash[tokenHash]; ok && entry.valid(now) {
+		cp := cloneSDKToken(entry.value)
+		c.mu.RUnlock()
+		return cp, nil
+	}
+	c.mu.RUnlock()
+
+	tok, err := c.delegate.GetSDKTokenByHash(ctx, tokenHash)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	c.sdkTokensByHash[tokenHash] = cacheEntry[*model.SDKToken]{
+		value:     cloneSDKToken(tok),
+		expiresAt: time.Now().Add(c.ttl),
+	}
+	c.mu.Unlock()
+	return cloneSDKToken(tok), nil
+}
+
+func (c *CachedStore) ListSDKTokens(ctx context.Context) ([]*model.SDKToken, error) {
+	return c.delegate.ListSDKTokens(ctx)
+}
+
+func (c *CachedStore) UpdateSDKTokenEnable(ctx context.Context, tokenID string, enable bool) (*model.SDKToken, error) {
+	tok, err := c.delegate.UpdateSDKTokenEnable(ctx, tokenID, enable)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	c.sdkTokensByHash = make(map[string]cacheEntry[*model.SDKToken])
+	c.mu.Unlock()
+	return tok, nil
+}
+
+func (c *CachedStore) DeleteSDKToken(ctx context.Context, tokenID string) error {
+	if err := c.delegate.DeleteSDKToken(ctx, tokenID); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.sdkTokensByHash = make(map[string]cacheEntry[*model.SDKToken])
+	c.mu.Unlock()
+	return nil
 }
 
 func cloneGrayRules(src []*model.GrayRule) []*model.GrayRule {

@@ -10,6 +10,7 @@ import DiffRulePage from './pages/DiffRulePage';
 import DiffRecordPage from './pages/DiffRecordPage';
 import AlertRulePage from './pages/AlertRulePage';
 import AlertTemplatePage from './pages/AlertTemplatePage';
+import SDKTokenPage from './pages/SDKTokenPage';
 
 function ProtectedShell() {
   if (!getStoredToken()) {
@@ -27,6 +28,7 @@ function ProtectedShell() {
         <Route path="/diff-records" element={<DiffRecordPage />} />
         <Route path="/alert-rules" element={<AlertRulePage />} />
         <Route path="/alert-templates" element={<AlertTemplatePage />} />
+        <Route path="/sdk-tokens" element={<SDKTokenPage />} />
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>
     </AppLayout>

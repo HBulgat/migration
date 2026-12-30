@@ -16,6 +16,7 @@ type MemoryStore struct {
 	diffRules      map[string]map[string]*model.DiffRule
 	alertRules     map[string]map[string]*model.AlertRule
 	alertTemplates map[string]*model.AlertTemplate
+	sdkTokens      map[string]*model.SDKToken
 }
 
 func NewMemoryStore() *MemoryStore {
@@ -25,6 +26,7 @@ func NewMemoryStore() *MemoryStore {
 		diffRules:      make(map[string]map[string]*model.DiffRule),
 		alertRules:     make(map[string]map[string]*model.AlertRule),
 		alertTemplates: make(map[string]*model.AlertTemplate),
+		sdkTokens:      make(map[string]*model.SDKToken),
 	}
 }
 
@@ -377,4 +379,84 @@ func cloneAlertRule(r *model.AlertRule) *model.AlertRule {
 		cp.Receivers = []string{}
 	}
 	return &cp
+}
+
+// --- SDKToken ---
+
+func cloneSDKToken(t *model.SDKToken) *model.SDKToken {
+	cp := *t
+	if t.ExpiresAt != nil {
+		exp := *t.ExpiresAt
+		cp.ExpiresAt = &exp
+	}
+	return &cp
+}
+
+func (m *MemoryStore) CreateSDKToken(_ context.Context, tok *model.SDKToken) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, exists := m.sdkTokens[tok.TokenID]; exists {
+		return model.ErrAlreadyExists
+	}
+	for _, existing := range m.sdkTokens {
+		if existing.TokenHash == tok.TokenHash {
+			return model.ErrAlreadyExists
+		}
+	}
+	now := time.Now()
+	cp := cloneSDKToken(tok)
+	if cp.CreateTime.IsZero() {
+		cp.CreateTime = now
+	}
+	if cp.UpdateTime.IsZero() {
+		cp.UpdateTime = now
+	}
+	m.sdkTokens[cp.TokenID] = cp
+	tok.CreateTime = cp.CreateTime
+	tok.UpdateTime = cp.UpdateTime
+	return nil
+}
+
+func (m *MemoryStore) GetSDKTokenByHash(_ context.Context, tokenHash string) (*model.SDKToken, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, tok := range m.sdkTokens {
+		if tok.TokenHash == tokenHash {
+			return cloneSDKToken(tok), nil
+		}
+	}
+	return nil, model.ErrNotFound
+}
+
+func (m *MemoryStore) ListSDKTokens(_ context.Context) ([]*model.SDKToken, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	res := make([]*model.SDKToken, 0, len(m.sdkTokens))
+	for _, tok := range m.sdkTokens {
+		res = append(res, cloneSDKToken(tok))
+	}
+	sort.Slice(res, func(i, j int) bool { return res[i].CreateTime.After(res[j].CreateTime) })
+	return res, nil
+}
+
+func (m *MemoryStore) UpdateSDKTokenEnable(_ context.Context, tokenID string, enable bool) (*model.SDKToken, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	tok, ok := m.sdkTokens[tokenID]
+	if !ok {
+		return nil, model.ErrNotFound
+	}
+	tok.Enable = enable
+	tok.UpdateTime = time.Now()
+	return cloneSDKToken(tok), nil
+}
+
+func (m *MemoryStore) DeleteSDKToken(_ context.Context, tokenID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.sdkTokens[tokenID]; !ok {
+		return model.ErrNotFound
+	}
+	delete(m.sdkTokens, tokenID)
+	return nil
 }

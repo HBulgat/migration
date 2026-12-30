@@ -28,6 +28,7 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 	ruleSvc := service.NewRuleService(deps.ConfigStore, deps.CELValidator)
 	alertSvc := service.NewAlertService(deps.ConfigStore)
 	recordSvc := service.NewRecordService(deps.RecordStore)
+	sdkTokenSvc := service.NewSDKTokenService(deps.ConfigStore)
 
 	authH := NewAuthHandler(deps.Auth, blacklist)
 	taskH := NewTaskHandler(taskSvc)
@@ -36,6 +37,7 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 	recordH := NewRecordHandler(recordSvc)
 	alertRuleH := NewAlertRuleHandler(alertSvc)
 	alertTplH := NewAlertTemplateHandler(alertSvc)
+	sdkTokenH := NewSDKTokenHandler(sdkTokenSvc)
 
 	// 公开认证接口（挑战码与非明文登录）
 	r.GET("/api/v1/auth/challenge", authH.Challenge)
@@ -93,4 +95,11 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 	at.POST("/create", alertTplH.Create)
 	at.POST("/update", alertTplH.Update)
 	at.POST("/list", alertTplH.List)
+
+	// 线上服务 SDK 凭证管理
+	st := protected.Group("/sdk_token")
+	st.POST("/create", sdkTokenH.Create)
+	st.GET("/list", sdkTokenH.List)
+	st.POST("/update_enable", sdkTokenH.UpdateEnable)
+	st.POST("/delete", sdkTokenH.Delete)
 }

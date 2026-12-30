@@ -37,12 +37,11 @@ func setupMCPTestRouter(t *testing.T) (*gin.Engine, configstore.Store, recordsto
 
 	r := gin.New()
 	mcp.RegisterRoutes(r, mcp.Deps{
-		ConfigStore:   cfgStore,
-		RecordStore:   recStore,
-		CELValidator:  engine,
-		JWTSecret:     testJWTSecret,
-		InternalToken: testInternalToken,
-		Version:       "2.0.0",
+		ConfigStore:  cfgStore,
+		RecordStore:  recStore,
+		CELValidator: engine,
+		JWTSecret:    testJWTSecret,
+		Version:      "2.0.0",
 	})
 	return r, cfgStore, recStore
 }
@@ -94,10 +93,10 @@ func TestMCP_AuthRequired(t *testing.T) {
 		t.Fatalf("expected 200 with valid JWT, got %d: %s", w2.Code, w2.Body.String())
 	}
 
-	// Valid X-Internal-Token -> 200
+	// X-Internal-Token (SDK 凭证) 必须被 MCP 拒绝 -> 401
 	w3 := postMCP(t, r, "", testInternalToken, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "ping"})
-	if w3.Code != http.StatusOK {
-		t.Fatalf("expected 200 with valid internal token, got %d: %s", w3.Code, w3.Body.String())
+	if w3.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for SDK X-Internal-Token on MCP, got %d: %s", w3.Code, w3.Body.String())
 	}
 }
 
@@ -190,14 +189,13 @@ func TestMCP_CustomServiceName(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	mcp.RegisterRoutes(r, mcp.Deps{
-		ConfigStore:   configstore.NewMemoryStore(),
-		RecordStore:   recordstore.NewMemoryStore(),
-		JWTSecret:     testJWTSecret,
-		InternalToken: testInternalToken,
-		ServiceName:   "custom.migration.admin",
-		Version:       "2.0.0",
+		ConfigStore: configstore.NewMemoryStore(),
+		RecordStore: recordstore.NewMemoryStore(),
+		JWTSecret:   testJWTSecret,
+		ServiceName: "custom.migration.admin",
+		Version:     "2.0.0",
 	})
-	w := postMCP(t, r, "", testInternalToken, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+	w := postMCP(t, r, "Bearer "+issueTestJWT(t), "", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize"})
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"name":"custom.migration.admin"`) {
 		t.Fatalf("expected custom service name in initialize response, got: %s", w.Body.String())
 	}

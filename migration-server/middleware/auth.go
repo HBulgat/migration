@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -34,14 +35,31 @@ func SecurityHeaders() gin.HandlerFunc {
 	}
 }
 
+// SDKTokenVerifier 定义动态 SDK 凭证校验器边界。
+type SDKTokenVerifier interface {
+	Verify(ctx context.Context, rawToken string) bool
+}
+
 // InternalToken 校验 X-Internal-Token，失败时返回 HTTP 200 + 业务 401 以兼容 SDK。
 func InternalToken(expected string) gin.HandlerFunc {
+	return SDKTokenAuth(expected, nil)
+}
+
+// SDKTokenAuth 优先校验平台签发的动态 SDK 凭证，并兼容静态 X-Internal-Token 配置。
+func SDKTokenAuth(staticFallback string, verifier SDKTokenVerifier) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if !auth.VerifyInternalToken(c.GetHeader("X-Internal-Token"), expected) {
-			c.AbortWithStatusJSON(http.StatusOK, model.Fail(model.CodeUnauthorized, "invalid internal token"))
-			return
+		got := c.GetHeader("X-Internal-Token")
+		if got != "" {
+			if verifier != nil && verifier.Verify(c.Request.Context(), got) {
+				c.Next()
+				return
+			}
+			if auth.VerifyInternalToken(got, staticFallback) {
+				c.Next()
+				return
+			}
 		}
-		c.Next()
+		c.AbortWithStatusJSON(http.StatusOK, model.Fail(model.CodeUnauthorized, "invalid internal token"))
 	}
 }
 

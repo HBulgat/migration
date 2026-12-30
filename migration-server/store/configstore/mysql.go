@@ -73,13 +73,27 @@ type alertTemplateRow struct {
 
 func (alertTemplateRow) TableName() string { return "alert_template" }
 
+type sdkTokenRow struct {
+	TokenID     string     `gorm:"column:token_id;type:varchar(64);primaryKey"`
+	Name        string     `gorm:"column:name;type:varchar(128);not null"`
+	Description string     `gorm:"column:description;type:varchar(512)"`
+	TokenPrefix string     `gorm:"column:token_prefix;type:varchar(32);not null"`
+	TokenHash   string     `gorm:"column:token_hash;type:varchar(128);not null;uniqueIndex:uk_sdk_token_hash"`
+	Enable      bool       `gorm:"column:enable;not null;default:1"`
+	ExpiresAt   *time.Time `gorm:"column:expires_at"`
+	CreateTime  time.Time  `gorm:"column:create_time;not null"`
+	UpdateTime  time.Time  `gorm:"column:update_time;not null"`
+}
+
+func (sdkTokenRow) TableName() string { return "sdk_token" }
+
 // MySQLStore 通过 GORM 将迁移配置持久化到 MySQL。
 type MySQLStore struct {
 	db *gorm.DB
 }
 
 func NewMySQLStore(db *gorm.DB) (*MySQLStore, error) {
-	if err := db.AutoMigrate(&taskRow{}, &grayRuleRow{}, &diffRuleRow{}, &alertRuleRow{}, &alertTemplateRow{}); err != nil {
+	if err := db.AutoMigrate(&taskRow{}, &grayRuleRow{}, &diffRuleRow{}, &alertRuleRow{}, &alertTemplateRow{}, &sdkTokenRow{}); err != nil {
 		return nil, err
 	}
 	return &MySQLStore{db: db}, nil
@@ -505,4 +519,98 @@ func (s *MySQLStore) ListAlertTemplates(ctx context.Context) ([]*model.AlertTemp
 		})
 	}
 	return res, nil
+}
+
+// --- SDK 接入凭证 ---
+
+func sdkTokenFromRow(r *sdkTokenRow) *model.SDKToken {
+	return &model.SDKToken{
+		TokenID:     r.TokenID,
+		Name:        r.Name,
+		Description: r.Description,
+		TokenPrefix: r.TokenPrefix,
+		TokenHash:   r.TokenHash,
+		Enable:      r.Enable,
+		ExpiresAt:   r.ExpiresAt,
+		CreateTime:  r.CreateTime,
+		UpdateTime:  r.UpdateTime,
+	}
+}
+
+func (s *MySQLStore) CreateSDKToken(ctx context.Context, tok *model.SDKToken) error {
+	now := time.Now()
+	row := sdkTokenRow{
+		TokenID:     tok.TokenID,
+		Name:        tok.Name,
+		Description: tok.Description,
+		TokenPrefix: tok.TokenPrefix,
+		TokenHash:   tok.TokenHash,
+		Enable:      tok.Enable,
+		ExpiresAt:   tok.ExpiresAt,
+		CreateTime:  utils.CoalesceTime(tok.CreateTime, now),
+		UpdateTime:  utils.CoalesceTime(tok.UpdateTime, now),
+	}
+	if err := s.db.WithContext(ctx).Create(&row).Error; err != nil {
+		if isDuplicateKey(err) {
+			return model.ErrAlreadyExists
+		}
+		return err
+	}
+	tok.CreateTime = row.CreateTime
+	tok.UpdateTime = row.UpdateTime
+	return nil
+}
+
+func (s *MySQLStore) GetSDKTokenByHash(ctx context.Context, tokenHash string) (*model.SDKToken, error) {
+	var row sdkTokenRow
+	if err := s.db.WithContext(ctx).Where("token_hash = ?", tokenHash).First(&row).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, model.ErrNotFound
+		}
+		return nil, err
+	}
+	return sdkTokenFromRow(&row), nil
+}
+
+func (s *MySQLStore) ListSDKTokens(ctx context.Context) ([]*model.SDKToken, error) {
+	var rows []sdkTokenRow
+	if err := s.db.WithContext(ctx).Order("create_time DESC").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	res := make([]*model.SDKToken, 0, len(rows))
+	for i := range rows {
+		res = append(res, sdkTokenFromRow(&rows[i]))
+	}
+	return res, nil
+}
+
+func (s *MySQLStore) UpdateSDKTokenEnable(ctx context.Context, tokenID string, enable bool) (*model.SDKToken, error) {
+	res := s.db.WithContext(ctx).Model(&sdkTokenRow{}).
+		Where("token_id = ?", tokenID).
+		Updates(map[string]any{
+			"enable":      enable,
+			"update_time": time.Now(),
+		})
+	if res.Error != nil {
+		return nil, res.Error
+	}
+	if res.RowsAffected == 0 {
+		return nil, model.ErrNotFound
+	}
+	var row sdkTokenRow
+	if err := s.db.WithContext(ctx).Where("token_id = ?", tokenID).First(&row).Error; err != nil {
+		return nil, err
+	}
+	return sdkTokenFromRow(&row), nil
+}
+
+func (s *MySQLStore) DeleteSDKToken(ctx context.Context, tokenID string) error {
+	res := s.db.WithContext(ctx).Where("token_id = ?", tokenID).Delete(&sdkTokenRow{})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return model.ErrNotFound
+	}
+	return nil
 }

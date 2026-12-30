@@ -69,8 +69,8 @@ cd migration-admin-ui && npx tsc -b && npx vitest run && npx vite build
 
 - **非明文登录（Challenge-Response）**：登录前先 `GET /api/v1/auth/challenge` 获取 60s 一次性 `nonce`，客户端（前端与 CLI）计算 `SHA-256(SHA-256(username + ":" + password) + ":" + nonce)`，以 `{ username, nonce, password_hash }` 提交 `POST /api/v1/auth/login`；服务端拒绝明文 `password` 并防重放。
 - **JWT 鉴权与登出撤销**：`/api/v1/**` 使用 `middleware.JWTWithBlacklist`（HS256，密钥 >= 32 字节），未通过返回 HTTP 200 + `code=401` JSON；`POST /api/v1/auth/logout` 将当前 JWT 写入撤销黑名单（与 `/mcp` 共享），登出后立即失效。
-- **SDK 内部鉴权**：`/api/internal/sdk/**` 与 `/api/v1/diff*` 校验 `X-Internal-Token`（恒定时间比较）。
-- **远程 MCP 鉴权**：`POST /mcp` 支持 `X-Internal-Token` 或未撤销的 `Authorization: Bearer <jwt>`，失败返回标准 HTTP `401`。
+- **SDK 内部鉴权**：`/api/internal/sdk/**` 与 `/api/v1/diff*` 校验 `X-Internal-Token`（优先校验平台签发的动态 `sdk_token` SHA-256 哈希，平滑兼容静态 `MIGRATION_AUTH_INTERNAL_TOKEN`）；线上服务 SDK 凭证严禁访问管理端或 `/mcp`。
+- **远程 MCP 鉴权**：`POST /mcp` 与 Admin API、CLI 统一仅校验未撤销的管理员 `Authorization: Bearer <jwt>`，失败返回标准 HTTP `401`。
 - **Prometheus 指标鉴权**：`GET /metrics` 强制校验 `Authorization: Bearer <MIGRATION_AUTH_INTERNAL_TOKEN>`，失败返回标准 HTTP `401`（满足 Grafana Cloud Metrics Endpoint 规范）。
 - **HTTP 安全头**：全局附加 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`。
 

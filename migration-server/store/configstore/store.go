@@ -38,4 +38,11 @@ type Store interface {
 	UpdateAlertTemplate(ctx context.Context, tpl *model.AlertTemplate) error
 	GetAlertTemplate(ctx context.Context, templateKey string) (*model.AlertTemplate, error)
 	ListAlertTemplates(ctx context.Context) ([]*model.AlertTemplate, error)
+
+	// SDKToken
+	CreateSDKToken(ctx context.Context, tok *model.SDKToken) error
+	GetSDKTokenByHash(ctx context.Context, tokenHash string) (*model.SDKToken, error)
+	ListSDKTokens(ctx context.Context) ([]*model.SDKToken, error)
+	UpdateSDKTokenEnable(ctx context.Context, tokenID string, enable bool) (*model.SDKToken, error)
+	DeleteSDKToken(ctx context.Context, tokenID string) error
 }

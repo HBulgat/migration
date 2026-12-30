@@ -21,6 +21,7 @@ import (
 	"github.com/HBulgat/migration-server/mcp"
 	"github.com/HBulgat/migration-server/metrics"
 	"github.com/HBulgat/migration-server/middleware"
+	"github.com/HBulgat/migration-server/service"
 	"github.com/HBulgat/migration-server/store/configstore"
 	"github.com/HBulgat/migration-server/store/recordstore"
 	"github.com/gin-gonic/gin"
@@ -181,13 +182,13 @@ func mountAdmin(r *gin.Engine, cfg *config.Config, cfgStore configstore.Store, r
 		CELValidator:   engine,
 		TokenBlacklist: tokenBlacklist,
 		JWTSecret:      cfg.Auth.JWTSecret,
-		InternalToken:  cfg.Auth.InternalToken,
 		ServiceName:    serviceName,
 		Version:        "2.0.0",
 	})
 	api.RegisterRoutes(r, api.Deps{
-		ConfigStore:   cfgStore,
-		InternalToken: cfg.Auth.InternalToken,
+		ConfigStore:      cfgStore,
+		InternalToken:    cfg.Auth.InternalToken,
+		SDKTokenVerifier: service.NewSDKTokenService(cfgStore),
 	})
 }
 
@@ -200,8 +201,9 @@ func mountDiff(r *gin.Engine, app *serverApp, cfg *config.Config, cfgStore confi
 	diffSvc.SetNoDiffSampleRate(cfg.Diff.NoDiffSampleRate)
 
 	diff.RegisterRoutes(r, diff.RouterDeps{
-		DiffService:   diffSvc,
-		InternalToken: cfg.Auth.InternalToken,
+		DiffService:      diffSvc,
+		InternalToken:    cfg.Auth.InternalToken,
+		SDKTokenVerifier: service.NewSDKTokenService(cfgStore),
 	})
 
 	if cfg.MySQL.RecordRetention > 0 {

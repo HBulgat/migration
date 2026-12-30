@@ -7,6 +7,7 @@ import {
   DiffOutlined,
   FileTextOutlined,
   FilterOutlined,
+  KeyOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
@@ -52,6 +53,12 @@ const NAV_GROUPS: NavGroup[] = [
       { path: '/alert-templates', label: '告警模板', icon: <FileTextOutlined /> },
     ],
   },
+  {
+    group: '接入与安全',
+    items: [
+      { path: '/sdk-tokens', label: 'SDK 凭证', icon: <KeyOutlined /> },
+    ],
+  },
 ];
 
 const ROUTE_BREADCRUMB: Record<string, { group: string; title: string }> = {
@@ -62,6 +69,7 @@ const ROUTE_BREADCRUMB: Record<string, { group: string; title: string }> = {
   '/diff-rules': { group: '迁移与流量', title: 'Diff 规则管理' },
   '/alert-rules': { group: '监控与告警', title: '告警规则管理' },
   '/alert-templates': { group: '监控与告警', title: '告警模板管理' },
+  '/sdk-tokens': { group: '接入与安全', title: 'SDK 凭证管理' },
 };
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
