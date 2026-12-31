@@ -23,6 +23,17 @@ func NewRecordHandler(svc *service.RecordService) *RecordHandler {
 }
 
 // List 按任务、TraceID 与差异状态分页检索 Diff 比对记录。
+// @Summary      分页查询 Diff 比对记录
+// @Tags         diff_record
+// @Produce      json
+// @Security     BearerAuth
+// @Param        migration_key  query     string  false  "迁移任务标识"
+// @Param        trace_id       query     string  false  "链路 TraceID"
+// @Param        has_diff       query     string  false  "是否包含差异（true/false）"
+// @Param        page           query     int     false  "页码（默认 1）"
+// @Param        page_size      query     int     false  "每页条数（默认 20）"
+// @Success      200            {object}  model.Result[model.PageData[model.DiffRecord]]
+// @Router       /api/v1/diff_record/list [get]
 func (h *RecordHandler) List(c *gin.Context) {
 	page, pageSize := parsePagination(c)
 	filter := recordstore.ListFilter{
@@ -49,6 +60,13 @@ func (h *RecordHandler) List(c *gin.Context) {
 }
 
 // Detail 按主键 ID 查询单条 Diff 记录的完整新旧响应与差异明细。
+// @Summary      查询单条 Diff 记录详情
+// @Tags         diff_record
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id   query     int  true  "Diff 记录主键 ID"
+// @Success      200  {object}  model.Result[model.DiffRecord]
+// @Router       /api/v1/diff_record/detail [get]
 func (h *RecordHandler) Detail(c *gin.Context) {
 	id, err := strconv.ParseInt(c.Query("id"), 10, 64)
 	if err != nil {
@@ -64,6 +82,15 @@ func (h *RecordHandler) Detail(c *gin.Context) {
 }
 
 // Statistics 按任务与时间范围汇总比对次数、差异率与新旧接口平均耗时。
+// @Summary      查询 Diff 聚合统计
+// @Tags         diff_record
+// @Produce      json
+// @Security     BearerAuth
+// @Param        migration_key  query     string  false  "迁移任务标识（留空查全局）"
+// @Param        start_time     query     string  false  "RFC3339 起始时间"
+// @Param        end_time       query     string  false  "RFC3339 结束时间"
+// @Success      200            {object}  model.Result[recordstore.Statistics]
+// @Router       /api/v1/diff_record/statistics [get]
 func (h *RecordHandler) Statistics(c *gin.Context) {
 	key := c.Query("migration_key")
 	var start, end time.Time

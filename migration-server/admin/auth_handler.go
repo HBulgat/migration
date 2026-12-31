@@ -86,6 +86,12 @@ func NewAuthHandler(cfg AuthConfig, blacklist *middleware.TokenBlacklist) *AuthH
 }
 
 // Challenge 下发 60 秒有效的一次性登录挑战码。
+// @Summary      获取登录挑战码
+// @Description  获取 60 秒有效的一次性随机 nonce，用于前端与 CLI 执行非明文 Challenge-Response 登录
+// @Tags         auth
+// @Produce      json
+// @Success      200  {object}  model.Result[ChallengeResponse]
+// @Router       /api/v1/auth/challenge [get]
 func (h *AuthHandler) Challenge(c *gin.Context) {
 	nonce, err := h.challenges.issue(60 * time.Second)
 	if err != nil {
@@ -99,12 +105,16 @@ func (h *AuthHandler) Challenge(c *gin.Context) {
 }
 
 // Login 校验 Challenge-Response 哈希凭证并签发 HS256 JWT（拒绝明文密码）。
+// @Summary      管理员非明文登录
+// @Description  校验 SHA-256(SHA-256(username:password):nonce) 凭证并签发 HS256 JWT
+// @Tags         auth
+// @Accept       json
+// @Produce      json
+// @Param        body  body      LoginRequest  true  "登录挑战凭证"
+// @Success      200   {object}  model.Result[LoginResponse]
+// @Router       /api/v1/auth/login [post]
 func (h *AuthHandler) Login(c *gin.Context) {
-	var req struct {
-		Username     string `json:"username"`
-		Nonce        string `json:"nonce"`
-		PasswordHash string `json:"password_hash"`
-	}
+	var req LoginRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusOK, model.Fail(model.CodeBadRequest, err.Error()))
 		return
@@ -139,6 +149,13 @@ func (h *AuthHandler) Login(c *gin.Context) {
 }
 
 // Logout 将当前请求的 JWT 加入撤销黑名单，使其立即失效。
+// @Summary      退出登录并撤销 JWT
+// @Description  将当前 Bearer JWT 写入撤销黑名单，使其在 Admin API、CLI 与 MCP 中立即失效
+// @Tags         auth
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200  {object}  model.Result[bool]
+// @Router       /api/v1/auth/logout [post]
 func (h *AuthHandler) Logout(c *gin.Context) {
 	if raw, ok := c.Get(middleware.ContextTokenKey); ok {
 		if tokStr, ok := raw.(string); ok {
@@ -153,6 +170,12 @@ func (h *AuthHandler) Logout(c *gin.Context) {
 }
 
 // CurrentUser 返回当前已认证管理员的基本信息。
+// @Summary      查询当前登录管理员信息
+// @Tags         auth
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200  {object}  model.Result[CurrentUserResponse]
+// @Router       /api/v1/auth/query_current_user [get]
 func (h *AuthHandler) CurrentUser(c *gin.Context) {
 	user, _ := c.Get(middleware.ContextUserKey)
 	c.JSON(http.StatusOK, model.OK(gin.H{

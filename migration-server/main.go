@@ -164,10 +164,11 @@ func buildApp(cfg *config.Config, cfgStore configstore.Store, recStore recordsto
 func mountAdmin(r *gin.Engine, cfg *config.Config, cfgStore configstore.Store, recStore recordstore.Store, engine *diff.Engine, serviceName string) {
 	tokenBlacklist := middleware.NewTokenBlacklist()
 	admin.RegisterRoutes(r, admin.Deps{
-		ConfigStore:    cfgStore,
-		RecordStore:    recStore,
-		CELValidator:   engine,
-		TokenBlacklist: tokenBlacklist,
+		ConfigStore:            cfgStore,
+		RecordStore:            recStore,
+		CELValidator:           engine,
+		TokenBlacklist:         tokenBlacklist,
+		OpenAPIRateLimitPerMin: cfg.Server.OpenAPIRateLimitPerMin,
 		Auth: admin.AuthConfig{
 			Username:      cfg.Auth.Username,
 			Password:      cfg.Auth.Password,
@@ -217,7 +218,7 @@ func registerSPAStatic(r *gin.Engine, dir string) {
 	indexPath := filepath.Join(dir, "index.html")
 	r.NoRoute(func(c *gin.Context) {
 		p := c.Request.URL.Path
-		if strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/mcp") || p == "/healthz" || p == "/readyz" || p == "/metrics" {
+		if strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/mcp") || p == "/healthz" || p == "/readyz" || p == "/metrics" || p == "/openapi.json" || p == "/openapi.yaml" {
 			c.JSON(http.StatusNotFound, gin.H{"code": 404, "message": "not found"})
 			return
 		}

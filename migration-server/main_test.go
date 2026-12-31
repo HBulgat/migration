@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/HBulgat/migration-server/config"
@@ -178,5 +179,45 @@ func TestBuildApp_DynamicSDKTokenEndToEnd(t *testing.T) {
 	_ = json.Unmarshal(sw2.Body.Bytes(), &denied)
 	if denied.Code != model.CodeUnauthorized {
 		t.Fatalf("expected disabled SDK token to be denied, got %+v", denied)
+	}
+}
+
+func TestBuildApp_OpenAPIEndpointsInMemoryAndRateLimit(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	cfg := newTestConfig("admin")
+	cfg.Server.OpenAPIRateLimitPerMin = 2
+
+	app, err := buildApp(cfg, configstore.NewMemoryStore(), recordstore.NewMemoryStore())
+	if err != nil {
+		t.Fatalf("buildApp failed: %v", err)
+	}
+	defer app.Close()
+
+	// 1. 公开只读访问 /openapi.json（纯内存生成，零磁盘文件）
+	w1 := httptest.NewRecorder()
+	req1 := httptest.NewRequest(http.MethodGet, "/openapi.json", nil)
+	req1.RemoteAddr = "192.168.1.10:5000"
+	app.Engine.ServeHTTP(w1, req1)
+	if w1.Code != http.StatusOK || !strings.Contains(w1.Body.String(), `"openapi": "3.0.3"`) {
+		t.Fatalf("expected 200 OpenAPI 3.0.3 JSON, got %d %s", w1.Code, w1.Body.String())
+	}
+
+	// 2. 公开只读访问 /openapi.yaml
+	w2 := httptest.NewRecorder()
+	req2 := httptest.NewRequest(http.MethodGet, "/openapi.yaml", nil)
+	req2.RemoteAddr = "192.168.1.10:5000"
+	app.Engine.ServeHTTP(w2, req2)
+	if w2.Code != http.StatusOK || !strings.Contains(w2.Body.String(), "openapi: 3.0.3") {
+		t.Fatalf("expected 200 OpenAPI 3.0.3 YAML, got %d %s", w2.Code, w2.Body.String())
+	}
+
+	// 3. 第 3 次同 IP 请求超出限流阈值 (2/min) -> 返回 429
+	w3 := httptest.NewRecorder()
+	req3 := httptest.NewRequest(http.MethodGet, "/openapi.json", nil)
+	req3.RemoteAddr = "192.168.1.10:5000"
+	app.Engine.ServeHTTP(w3, req3)
+	if w3.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 after exceeding rate limit, got %d", w3.Code)
 	}
 }

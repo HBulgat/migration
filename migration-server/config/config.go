@@ -16,10 +16,11 @@ const (
 
 type Config struct {
 	Server struct {
-		Addr        string `yaml:"addr"`
-		Mode        string `yaml:"mode"` // all | admin | diff
-		ServiceName string `yaml:"service_name"`
-		StaticDir   string `yaml:"static_dir"`
+		Addr                   string `yaml:"addr"`
+		Mode                   string `yaml:"mode"` // all | admin | diff
+		ServiceName            string `yaml:"service_name"`
+		StaticDir              string `yaml:"static_dir"`
+		OpenAPIRateLimitPerMin int    `yaml:"openapi_rate_limit_per_min"`
 	} `yaml:"server"`
 
 	MySQL struct {
@@ -54,6 +55,7 @@ func Load(path string) (*Config, error) {
 	cfg := &Config{}
 	cfg.Server.Addr = ":8080"
 	cfg.Server.Mode = "all"
+	cfg.Server.OpenAPIRateLimitPerMin = 30
 	cfg.MySQL.MaxOpenConns = 20
 	cfg.MySQL.MaxIdleConns = 10
 	cfg.MySQL.ConfigCacheTTL = 10
@@ -82,6 +84,11 @@ func Load(path string) (*Config, error) {
 	applyEnv(&cfg.Server.Mode, "MIGRATION_MODE")
 	applyEnv(&cfg.Server.ServiceName, "MIGRATION_SERVICE_NAME")
 	applyEnv(&cfg.Server.StaticDir, "MIGRATION_STATIC_DIR")
+	if v := os.Getenv("MIGRATION_OPENAPI_RATE_LIMIT_PER_MIN"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			cfg.Server.OpenAPIRateLimitPerMin = n
+		}
+	}
 	applyEnv(&cfg.MySQL.DSN, "MIGRATION_MYSQL_DSN")
 	if cfg.MySQL.DSN == "" {
 		if host := os.Getenv("MYSQL_HOST"); host != "" {

@@ -19,6 +19,14 @@ func NewGrayRuleHandler(svc *service.RuleService) *GrayRuleHandler {
 }
 
 // Create 创建灰度规则。
+// @Summary      创建灰度规则
+// @Tags         gray_rule
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        body  body      model.GrayRule  true  "灰度规则配置"
+// @Success      200   {object}  model.Result[model.GrayRule]
+// @Router       /api/v1/gray_rule/create [post]
 func (h *GrayRuleHandler) Create(c *gin.Context) {
 	var req model.GrayRule
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -34,6 +42,14 @@ func (h *GrayRuleHandler) Create(c *gin.Context) {
 }
 
 // Update 更新灰度规则内容。
+// @Summary      更新灰度规则
+// @Tags         gray_rule
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        body  body      model.GrayRule  true  "灰度规则配置"
+// @Success      200   {object}  model.Result[model.GrayRule]
+// @Router       /api/v1/gray_rule/update [post]
 func (h *GrayRuleHandler) Update(c *gin.Context) {
 	var req model.GrayRule
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -49,12 +65,16 @@ func (h *GrayRuleHandler) Update(c *gin.Context) {
 }
 
 // UpdateEnable 切换指定灰度规则的启用状态。
+// @Summary      启停灰度规则
+// @Tags         gray_rule
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        body  body      RuleEnableRequest  true  "启停参数"
+// @Success      200   {object}  model.Result[model.GrayRule]
+// @Router       /api/v1/gray_rule/update_enable [post]
 func (h *GrayRuleHandler) UpdateEnable(c *gin.Context) {
-	var req struct {
-		MigrationKey string `json:"migration_key"`
-		RuleID       string `json:"rule_id"`
-		Enable       bool   `json:"enable"`
-	}
+	var req RuleEnableRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusOK, model.Fail(model.CodeBadRequest, err.Error()))
 		return
@@ -68,11 +88,16 @@ func (h *GrayRuleHandler) UpdateEnable(c *gin.Context) {
 }
 
 // Delete 删除指定的灰度规则。
+// @Summary      删除灰度规则
+// @Tags         gray_rule
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        body  body      RuleDeleteRequest  true  "删除参数"
+// @Success      200   {object}  model.Result[bool]
+// @Router       /api/v1/gray_rule/delete [post]
 func (h *GrayRuleHandler) Delete(c *gin.Context) {
-	var req struct {
-		MigrationKey string `json:"migration_key"`
-		RuleID       string `json:"rule_id"`
-	}
+	var req RuleDeleteRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusOK, model.Fail(model.CodeBadRequest, err.Error()))
 		return
@@ -85,6 +110,13 @@ func (h *GrayRuleHandler) Delete(c *gin.Context) {
 }
 
 // List 查询指定任务的灰度规则列表。
+// @Summary      查询灰度规则列表
+// @Tags         gray_rule
+// @Produce      json
+// @Security     BearerAuth
+// @Param        migration_key  query     string  true  "迁移任务标识"
+// @Success      200            {object}  model.Result[[]model.GrayRule]
+// @Router       /api/v1/gray_rule/list [get]
 func (h *GrayRuleHandler) List(c *gin.Context) {
 	rules, err := h.svc.ListGrayRules(c.Request.Context(), c.Query("migration_key"))
 	if err != nil {
